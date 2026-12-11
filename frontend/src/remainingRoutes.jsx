@@ -1,0 +1,67 @@
+import { useEffect, useState } from 'react';
+import { Navigate, Route, Routes } from 'react-router-dom';
+import { Html5QrcodeScanner } from 'html5-qrcode';
+import { IssuedMaterialsPage, StoreDashboard, StoreMenuPlan } from './SignedHandoverPages.jsx';
+import PortalLayout from './PortalLayout.jsx';
+const api=async(p,o={})=>{const h={...(o.headers||{})},t=localStorage.getItem('scms_token');if(t)h.Authorization='Bearer '+t;if(!(o.body instanceof FormData))h['Content-Type']='application/json';const r=await fetch(p,{...o,headers:h}),d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Request failed');return d};
+const get=()=>JSON.parse(localStorage.getItem('scms_user')||'null');
+function Guard({role,children}){const u=get();if(!u||!localStorage.getItem('scms_token'))return <Navigate to="/login" replace/>;if(u.must_change_password)return <Navigate to="/change-password" replace/>;if(role&&role!==u.role)return <Navigate to="/" replace/>;return children}
+const Layout=PortalLayout;
+const Kpi=({items})=><div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">{items.map((x,i)=><div className="card p-5" key={x.label}><div className="text-2xl font-black" style={{color:i%2?'#f59e0b':'#3b28a8'}}>{x.value??'—'}</div><div className="text-sm text-slate-600">{x.label}</div></div>)}</div>;
+
+export function Store(){return <Guard role="store_property"><Layout base="/store" title="Store & Property Office" links={[{to:'/store',label:'Stock & Issue',title:'Inventory & Issue Plan',children:[{to:'/store/stock-history',label:'Movements',title:'Stock Movement History'},{to:'/store/issue-material',label:'Issue Stock',title:'Issue Material from Store (Stock OUT & Send)'},{to:'/store/current-inventory',label:'Current Inventory',title:'Current Inventory'},{to:'/store/issued-materials',label:'Issued / Signed',title:'Issued Materials & Signatures'}]},{to:'/store/menu-plan',label:'Menu Plan',title:'Weekly / Daily Menu Plan'},{to:'/store/assets',label:'Assets',title:'Assets'},{to:'/store/replacement-requests',label:'Replacements',title:'Replacement Requests'}]}><Routes><Route index element={<Navigate to="/store/stock-history" replace/>}/><Route path="stock-history" element={<StoreDashboard section="stockHistory"/>}/><Route path="issue-material" element={<StoreDashboard section="issue"/>}/><Route path="current-inventory" element={<StoreDashboard section="inventory"/>}/><Route path="issued-materials" element={<IssuedMaterialsPage/>}/><Route path="menu-plan" element={<StoreMenuPlan/>}/><Route path="assets" element={<AssetPage/>}/><Route path="replacement-requests" element={<StoreReplacements/>}/><Route path="replacements" element={<StoreReplacements/>}/></Routes></Layout></Guard>}
+function AssetPage(){
+ const[r,setR]=useState([]),[f,setF]=useState({serial_code:'',asset_name:'',brand:'',asset_type:'',campus:'Tulu Awuliya',condition_status:'good',quantity:1}),[error,setError]=useState('');
+ const load=()=>api('/api/assets').then(setR).catch(e=>setError(e.message));
+ useEffect(()=>{load()},[]);
+ const register=async e=>{
+  e.preventDefault();setError('');
+  try{await api('/api/assets',{method:'POST',body:JSON.stringify(f)});setF({serial_code:'',asset_name:'',brand:'',asset_type:'',campus:'Tulu Awuliya',condition_status:'good',quantity:1});await load();}
+  catch(e){setError(e.message)}
+ };
+ const assign=async(asset,assigned_team)=>{
+  setError('');
+  try{await api(`/api/assets/${asset.id}/assignment`,{method:'PATCH',body:JSON.stringify({assigned_team,notes:'Team assignment updated by Storekeeper'})});await load();}
+  catch(e){setError(e.message)}
+ };
+ return <><h1 className="mb-5 text-2xl font-black">Cafeteria Assets</h1>
+  <form className="card mb-5 grid gap-3 p-5 md:grid-cols-3" onSubmit={register}>
+   <input className="field" placeholder="ESIC / Optional serial code" value={f.serial_code} onChange={e=>setF({...f,serial_code:e.target.value})}/>
+   <input required className="field" placeholder="Asset name" value={f.asset_name} onChange={e=>setF({...f,asset_name:e.target.value})}/>
+   <input className="field" placeholder="Brand" value={f.brand} onChange={e=>setF({...f,brand:e.target.value})}/>
+   <input className="field" placeholder="Asset type" value={f.asset_type} onChange={e=>setF({...f,asset_type:e.target.value})}/>
+   <select className="field" value={f.campus} onChange={e=>setF({...f,campus:e.target.value})}><option>Tulu Awuliya</option><option>Gimba</option><option>Mekane Selam</option></select>
+   <select className="field" value={f.condition_status} onChange={e=>setF({...f,condition_status:e.target.value})}><option value="good">Good</option><option value="fair">Fair</option><option value="damaged">Damaged</option><option value="replaced">Replaced</option></select>
+   <input required className="field" type="number" min="0" value={f.quantity} onChange={e=>setF({...f,quantity:Number(e.target.value)})} aria-label="Asset quantity"/>
+   <button className="btn btn-primary">Register Asset</button>
+  </form>
+  {error&&<p className="mb-4 font-semibold text-red-600">{error}</p>}
+  <div className="card overflow-auto"><table className="table"><thead><tr><th>Serial</th><th>Name</th><th>Campus</th><th>Condition</th><th>Quantity</th><th>Assigned Team</th></tr></thead>
+   <tbody>{r.map(x=><tr key={x.id}><td>{x.serial_code}</td><td>{x.asset_name}</td><td>{x.campus}</td><td>{x.condition_status}</td><td>{x.quantity}</td><td><select className="field min-w-40" value={x.assigned_team==='unassigned'?'':x.assigned_team||''} onChange={e=>{if(e.target.value)assign(x,e.target.value)}}><option value="">Assign to Team</option><option value="azegaj">Azegaj</option><option value="cooker">Cooker</option><option value="bread_maker">Bread Maker</option><option value="server">Server</option></select></td></tr>)}</tbody>
+  </table></div></>;
+}
+function StoreReplacements(){
+ const[r,setR]=useState([]),[assets,setAssets]=useState([]),[selection,setSelection]=useState({}),[notes,setNotes]=useState({}),[error,setError]=useState('');
+ const load=async()=>{try{const [requests,allAssets]=await Promise.all([api('/api/replacements'),api('/api/assets')]);setR(requests);setAssets(allAssets);}catch(e){setError(e.message)}};
+ useEffect(()=>{load()},[]);
+ const act=async(request,action)=>{
+  setError('');
+  try{
+   await api(`/api/replacements/${request.id}/action`,{method:'POST',body:JSON.stringify({action,replacement_asset_id:selection[request.id],notes:notes[request.id]||''})});
+   await load();
+  }catch(e){setError(e.message)}
+ };
+ const available=assets.filter(asset=>asset.condition_status==='good'&&asset.assigned_team==='unassigned'&&Number(asset.quantity)>0);
+ return <><h1 className="mb-5 text-2xl font-black">Replacement Requests</h1>
+  {error&&<p className="mb-4 font-semibold text-red-600">{error}</p>}
+  {r.length===0?<div className="card p-6 text-center text-slate-600">No replacement requests are waiting for Storekeeper review.</div>:r.map(x=><article className="card mb-4 p-5" key={x.id}>
+   <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-lg font-bold">{x.asset_name} · {x.serial_code}</h2><p className="text-sm text-slate-500">{x.team_group||'Unassigned team'} · {x.status.replaceAll('_',' ')}</p></div><span className="rounded-full bg-amber-100 px-3 py-1 text-sm font-bold text-amber-800">{x.status.replaceAll('_',' ')}</span></div>
+   {x.photo_path&&<img src={x.photo_path} className="my-4 max-h-72 w-full max-w-xl rounded-lg object-contain object-left" alt={`Evidence for ${x.asset_name}`}/>}
+   <div className="grid gap-3 sm:grid-cols-2"><div><b>Damage reason:</b><p>{x.reason||'No reason provided.'}</p></div><div><b>Notes:</b><p>{x.notes||'No extra notes.'}</p></div></div>
+   <label className="mt-4 block text-sm font-semibold">Storekeeper notes<textarea className="field mt-1" rows="2" value={notes[x.id]||''} onChange={e=>setNotes({...notes,[x.id]:e.target.value})}/></label>
+   <div className="mt-4 grid gap-3 md:grid-cols-2">
+    <label className="text-sm font-semibold">Available replacement asset<select className="field mt-1" value={selection[x.id]||''} onChange={e=>setSelection({...selection,[x.id]:e.target.value})}><option value="">Select available asset</option>{available.map(asset=><option key={asset.id} value={asset.id}>{asset.asset_name} · {asset.serial_code} · Qty {asset.quantity}</option>)}</select></label>
+    <div className="flex items-end gap-2"><button className="btn btn-primary" disabled={!selection[x.id]} onClick={()=>act(x,'issue')}>Issue Replacement from Store</button><button className="btn text-red-600" onClick={()=>act(x,'out_of_stock')}>Mark Out of Stock &amp; Send to Dean</button></div>
+   </div>
+  </article>)}</>;
+}

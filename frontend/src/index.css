@@ -1,0 +1,43 @@
+@import "tailwindcss";
+:root { font-family: Inter, system-ui, sans-serif; color:#172033; background:#eef4f8; }
+* { box-sizing:border-box; }
+body { margin:0; min-width:320px; min-height:100vh; }
+button,input,select,textarea { font:inherit; }
+.card { background:white; border-radius:14px; box-shadow:0 8px 25px rgba(27,72,120,.08); border:1px solid #e5edf4; }
+.btn { border:0; border-radius:8px; padding:.65rem 1rem; cursor:pointer; font-weight:700; }
+.btn-primary { background:#0b7ec8; color:white; }
+.btn-yellow { background:#facc15; color:#172033; }
+.field { width:100%; border:1px solid #ccd9e5; border-radius:8px; padding:.65rem .75rem; background:white; }
+.table { width:100%; border-collapse:collapse; }
+.table th,.table td { padding:.7rem; border-bottom:1px solid #edf1f5; text-align:left; }
+aside nav a,
+aside nav button {
+  font-weight:800;
+  -webkit-font-smoothing:antialiased;
+  white-space:nowrap;
+}
+
+[data-theme="dark"] { color-scheme:dark; color:#e2e8f0; background:#0f172a; }
+[data-theme="dark"] body { background:#0f172a; }
+[data-theme="dark"] .min-h-screen { background:#0f172a !important; }
+[data-theme="dark"] aside { background:#0f172a !important; }
+[data-theme="dark"] .card,
+[data-theme="dark"] .bg-white { background:#1e293b !important; border-color:#334155; color:#e2e8f0; }
+[data-theme="dark"] .field,
+[data-theme="dark"] input,
+[data-theme="dark"] select,
+[data-theme="dark"] textarea { background:#0f172a !important; border-color:#475569; color:#f8fafc; }
+[data-theme="dark"] .table th,
+[data-theme="dark"] .table td { border-color:#334155; }
+[data-theme="dark"] .bg-slate-50,
+[data-theme="dark"] .bg-slate-100,
+[data-theme="dark"] .bg-sky-50 { background:#334155 !important; }
+[data-theme="dark"] .border-slate-200 { border-color:#475569 !important; }
+[data-theme="dark"] .bg-amber-50 { background:#451a03 !important; }
+[data-theme="dark"] .text-amber-800 { color:#fde68a !important; }
+[data-theme="dark"] .text-slate-900,
+[data-theme="dark"] .text-slate-800,
+[data-theme="dark"] .text-slate-700 { color:#f1f5f9 !important; }
+[data-theme="dark"] .text-slate-600,
+[data-theme="dark"] .text-slate-500,
+[data-theme="dark"] .text-slate-400 { color:#cbd5e1 !important; }
