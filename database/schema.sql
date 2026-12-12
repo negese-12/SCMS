@@ -105,17 +105,21 @@ CREATE UNIQUE INDEX IF NOT EXISTS daily_menus_current_weekday_meal_idx
   ON daily_menus(day_of_week,meal_type) WHERE is_current=TRUE;
 CREATE TABLE IF NOT EXISTS food_items (
   id SERIAL PRIMARY KEY, item_name VARCHAR(150) UNIQUE NOT NULL,
-  unit VARCHAR(20) CHECK (unit IN ('kg','liter','quintal','piece')) NOT NULL,
+  unit VARCHAR(20) CHECK (unit IN ('kg','liter','quintal','piece','pack','carton')) NOT NULL,
   quantity NUMERIC(10,2) DEFAULT 0, min_alert_level NUMERIC(10,2) DEFAULT 10,
   category VARCHAR(30) DEFAULT 'general'
 );
+ALTER TABLE food_items DROP CONSTRAINT IF EXISTS food_items_unit_check;
+ALTER TABLE food_items ADD CONSTRAINT food_items_unit_check
+  CHECK (unit IN ('kg','liter','quintal','piece','pack','carton'));
 ALTER TABLE food_items ADD COLUMN IF NOT EXISTS category VARCHAR(30) DEFAULT 'general';
 CREATE TABLE IF NOT EXISTS food_stock_logs (
   id SERIAL PRIMARY KEY, food_item_id INT REFERENCES food_items(id) ON DELETE CASCADE,
   movement_type VARCHAR(10) CHECK (movement_type IN ('IN','OUT')), quantity NUMERIC(10,2) NOT NULL,
   meal_type VARCHAR(30) DEFAULT 'general', issued_to VARCHAR(100) NULL, log_date DATE DEFAULT CURRENT_DATE,
-  notes TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  source VARCHAR(150), notes TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+ALTER TABLE food_stock_logs ADD COLUMN IF NOT EXISTS source VARCHAR(150);
 CREATE TABLE IF NOT EXISTS feedbacks (
   id SERIAL PRIMARY KEY, student_id VARCHAR(50) REFERENCES students(student_id) ON DELETE CASCADE,
   meal_type VARCHAR(20), feedback_date DATE DEFAULT CURRENT_DATE,
@@ -250,7 +254,7 @@ CREATE TABLE IF NOT EXISTS signed_handovers (
   parent_handover_id INT NULL REFERENCES signed_handovers(id),
   item_name VARCHAR(150) NOT NULL,
   quantity NUMERIC(10,2) NOT NULL CHECK (quantity > 0),
-  unit VARCHAR(20) NOT NULL CHECK (unit IN ('kg','liter','quintal','piece')),
+  unit VARCHAR(20) NOT NULL CHECK (unit IN ('kg','liter','quintal','piece','pack','carton')),
   stage VARCHAR(30) NOT NULL CHECK (stage IN (
     'store_to_azegaj','store_to_cooker','store_to_bread',
     'azegaj_to_cooker','azegaj_to_bread','cooker_to_server','bread_to_server'
@@ -284,6 +288,9 @@ CREATE TABLE IF NOT EXISTS signed_handovers (
   distribution_status VARCHAR(30) NULL CHECK (distribution_status IN ('not_started','on_track','shortfall','surplus')),
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+ALTER TABLE signed_handovers DROP CONSTRAINT IF EXISTS signed_handovers_unit_check;
+ALTER TABLE signed_handovers ADD CONSTRAINT signed_handovers_unit_check
+  CHECK (unit IN ('kg','liter','quintal','piece','pack','carton'));
 ALTER TABLE signed_handovers ADD COLUMN IF NOT EXISTS input_quantity NUMERIC(10,2);
 ALTER TABLE signed_handovers ADD COLUMN IF NOT EXISTS input_unit VARCHAR(20);
 ALTER TABLE signed_handovers ADD COLUMN IF NOT EXISTS output_quantity NUMERIC(10,2);

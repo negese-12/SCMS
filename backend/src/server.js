@@ -32,6 +32,7 @@ const workerRoleTeams={head_cooker:'cooker',cooker:'cooker',bread_maker:'bread_m
 const defaultWorkerRoleByTeam={cooker:'cooker',bread_maker:'bread_maker',azegaj:'azegaj',server:'server'};
 const validWorkerRoles=['head_cooker','cooker','bread_maker','azegaj','server','cleaner','asset_guard'];
 const validWorkerTeams=['cooker','bread_maker','azegaj','server'];
+const validFoodUnits=['kg','liter','quintal','piece','pack','carton'];
 const serverWorkstations=['gate_counter','wot_server','injera_server','serving_assistant','plate_collector','dish_washer','clean_plate_presenter'];
 const normalizedItemKey=value=>String(value||'').trim().toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'');
 function getNameParts({first_name,last_name,full_name}={}) {
@@ -651,7 +652,7 @@ app.post('/api/food-items', auth(['store_property','admin']), async (req,res)=>{
   const {unit,min_alert_level,category='general'}=req.body;
   const item_name=typeof req.body.item_name==='string'?req.body.item_name.trim():'';
   if(!item_name) return res.status(400).json({error:'Item name is required'});
-  if(!['kg','liter','quintal','piece'].includes(unit))return res.status(400).json({error:'Invalid inventory unit'});
+  if(!validFoodUnits.includes(unit))return res.status(400).json({error:'Invalid inventory unit'});
   if(!['general','raw_needs_prep','ready_ingredient','prepared_ingredient','cooked_food'].includes(category))
     return res.status(400).json({error:'Invalid inventory category'});
   const threshold=Number(min_alert_level);
@@ -664,6 +665,57 @@ app.delete('/api/food-items/:id', auth(['store_property','admin']), async (req,r
   const result=await pool.query('DELETE FROM food_items WHERE id=$1',[req.params.id]);
   if(!result.rowCount)return res.status(404).json({error:'Food item not found'});
   res.status(204).end();
+});
+app.post('/api/stock/receive', auth(['store_property','admin']), async (req,res)=>{
+  const itemId=req.body.food_item_id;
+  const itemName=typeof req.body.item_name==='string'?req.body.item_name.trim():'';
+  const unit=typeof req.body.unit==='string'?req.body.unit.trim():'';
+  const quantity=Number(req.body.quantity);
+  const source=typeof req.body.source==='string'?req.body.source.trim():null;
+  const notes=typeof req.body.notes==='string'?req.body.notes.trim():'';
+  const dateReceived=typeof req.body.date_received==='string'?req.body.date_received.trim():'';
+  if(!Number.isFinite(quantity)||quantity<=0)
+    return res.status(400).json({error:'A positive received quantity is required'});
+  if(!validFoodUnits.includes(unit))
+    return res.status(400).json({error:'Choose a valid stock unit'});
+  if(source&&source.length>150)return res.status(400).json({error:'Supplier / delivery source must be 150 characters or fewer'});
+  if(notes.length>2000)return res.status(400).json({error:'Notes must be 2000 characters or fewer'});
+  if(dateReceived&&(!/^\d{4}-\d{2}-\d{2}$/.test(dateReceived)
+    ||Number.isNaN(Date.parse(`${dateReceived}T00:00:00Z`))
+    ||new Date(`${dateReceived}T00:00:00Z`).toISOString().slice(0,10)!==dateReceived))
+    return res.status(400).json({error:'Date received must be a valid calendar date'});
+  const existingId=itemId!==undefined&&itemId!==null&&itemId!=='';
+  if(existingId&&!/^\d+$/.test(String(itemId)))
+    return res.status(400).json({error:'Select a valid inventory item'});
+  if(!existingId&&!itemName)return res.status(400).json({error:'Item name is required for a new inventory item'});
+  if(!existingId&&itemName.length>150)return res.status(400).json({error:'Item name must be 150 characters or fewer'});
+  const result=await withTransaction(async client=>{
+    let item;
+    if(existingId){
+      const selected=await client.query('SELECT id,item_name,unit,quantity FROM food_items WHERE id=$1 FOR UPDATE',[itemId]);
+      if(!selected.rowCount)throw httpError(404,'Inventory item not found');
+      item=selected.rows[0];
+      if(item.unit!==unit)throw httpError(409,'Received unit must match the selected inventory item unit');
+    }else{
+      const inserted=await client.query(`INSERT INTO food_items(item_name,unit,quantity,min_alert_level,category)
+        VALUES($1,$2,0,10,'general') ON CONFLICT(item_name) DO NOTHING RETURNING id,item_name,unit,quantity`,
+      [itemName,unit]);
+      if(inserted.rowCount)item=inserted.rows[0];
+      else{
+        const found=await client.query('SELECT id,item_name,unit,quantity FROM food_items WHERE item_name=$1 FOR UPDATE',[itemName]);
+        if(!found.rowCount)throw httpError(409,'The inventory item changed while receiving stock. Please retry.');
+        item=found.rows[0];
+        if(item.unit!==unit)throw httpError(409,'An item with that name already exists with a different unit. Select the existing item instead.');
+      }
+    }
+    const updated=await client.query('UPDATE food_items SET quantity=quantity+$1 WHERE id=$2 RETURNING *',[quantity,item.id]);
+    const movement=await client.query(`INSERT INTO food_stock_logs
+      (food_item_id,movement_type,quantity,meal_type,source,log_date,notes)
+      VALUES($1,'IN',$2,'general',$3,COALESCE($4::date,CURRENT_DATE),$5) RETURNING *`,
+    [item.id,quantity,source||null,dateReceived||null,notes]);
+    return {item:updated.rows[0],movement:movement.rows[0]};
+  });
+  res.status(201).json(result);
 });
 app.post('/api/stock/movement', auth(['store_property','admin']), async (req,res)=>{
   const {food_item_id,movement_type,quantity,meal_type,issued_to,notes}=req.body;
@@ -833,7 +885,7 @@ app.post('/api/signed-handovers/:id/forward', auth(['team_leader']), async (req,
   const unit=req.body.unit;
   const outputQuantity=Number(req.body.output_quantity);
   const studentCount=Number(req.body.student_count||0);
-  if(!itemName||!Number.isFinite(quantity)||quantity<=0||!['kg','liter','quintal','piece'].includes(unit))
+  if(!itemName||!Number.isFinite(quantity)||quantity<=0||!validFoodUnits.includes(unit))
     return res.status(400).json({error:'Item name, valid unit and positive quantity are required'});
   const forwarded=await withTransaction(async client=>{
     const result=await client.query('SELECT * FROM signed_handovers WHERE id=$1 FOR UPDATE',[req.params.id]);

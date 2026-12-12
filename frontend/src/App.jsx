@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { BrowserRouter, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import { Html5QrcodeScanner } from 'html5-qrcode';
+import { LanguageProvider, useLanguage } from './localization.jsx';
 import AdminShell from './adminShell.jsx';
 import { Manager } from './finalRoutes.jsx';
 import { Store } from './remainingRoutes.jsx';
@@ -64,11 +65,11 @@ window.fetch = async (...args) => {
 };
 
 function PublicNav(){
-  const [lang,setLang]=useState('EN');
+  const {language,setLanguage,t}=useLanguage();
   return <header className="sticky top-0 z-40 flex h-[76px] items-center justify-between bg-[#0b7ec8] px-6 text-white md:px-10">
     <NavLink to="/" className="flex items-center gap-3 no-underline text-white"><Logo/><div><div className="text-sm font-bold md:text-lg">Student Cafeteria Management System</div><div className="text-xs opacity-90">Mekdela Amba University</div></div></NavLink>
-    <nav className="hidden items-center gap-2 md:flex">{['Home','About','Contact'].map(x=><NavLink key={x} to={x==='Home'?'/':`/${x.toLowerCase()}`} className={({isActive})=>`rounded-full px-5 py-2 no-underline ${isActive?'bg-white text-[#0b7ec8]':'text-white'}`}>{x}</NavLink>)}</nav>
-    <div className="flex items-center gap-3"><select value={lang} onChange={e=>setLang(e.target.value)} className="rounded border-0 bg-white/10 px-2 py-2 text-white"><option className="text-black">EN</option><option className="text-black">AM</option></select><NavLink to="/login" className="rounded-full bg-[#facc15] px-4 py-2 font-bold no-underline text-[#172033]">Login →</NavLink></div>
+    <nav className="hidden items-center gap-2 md:flex">{['Home','About','Contact'].map(x=><NavLink key={x} to={x==='Home'?'/':`/${x.toLowerCase()}`} className={({isActive})=>`rounded-full px-5 py-2 no-underline ${isActive?'bg-white text-[#0b7ec8]':'text-white'}`}>{t(x)}</NavLink>)}</nav>
+    <div className="flex items-center gap-3"><select value={language} onChange={e=>setLanguage(e.target.value)} aria-label={t('Language')} className="rounded border-0 bg-white/10 px-2 py-2 text-white"><option className="text-black" value="en">EN</option><option className="text-black" value="am">አማ</option></select><NavLink to="/login" className="rounded-full bg-[#facc15] px-4 py-2 font-bold no-underline text-[#172033]">{t('Login')} →</NavLink></div>
   </header>
 }
 
@@ -89,6 +90,7 @@ function SessionRevocationGuard(){
 const Public=({children,withFooter=false})=><><PublicNav/><main>{children}</main>{withFooter&&<PublicFooter/>}</>;
 
 function Home(){
+  const {t}=useLanguage();
   const [o,setO]=useState({});const [slide,setSlide]=useState(0);
   const [overviewError,setOverviewError]=useState('');
   useEffect(()=>{api('/api/public/overview').then(setO).catch(error=>setOverviewError(error.message))},[]);
@@ -101,9 +103,9 @@ function Home(){
     'Student Feedback for Better Campus Meals',
     'Serving Tulu Awuliya, Gimba & Mekane Selam',
   ];
-  return <Public withFooter><div className="relative h-[420px] overflow-hidden bg-[linear-gradient(120deg,#092f50,#0b7ec8)] text-white"><div className="absolute inset-0 opacity-25" style={{background:'radial-gradient(circle at 75% 30%,#facc15 0,transparent 25%),linear-gradient(135deg,#15354a,#0b7ec8)'}}/><div className="relative mx-auto flex h-full max-w-6xl items-center px-6"><div><div className="mb-3 text-sm font-bold tracking-widest text-[#facc15]">MEKDELA AMBA UNIVERSITY</div><h1 className="max-w-3xl text-4xl font-black leading-tight md:text-6xl">{slides[slide]}</h1><NavLink to="/login" className="mt-7 inline-block rounded-full bg-[#facc15] px-6 py-3 font-bold no-underline text-[#172033]">Open Cafeteria Portal</NavLink></div></div></div>
-  <section className="mx-auto max-w-6xl px-6 py-12"><div className="mb-6 text-sm font-bold tracking-widest text-[#0b7ec8]">AT A GLANCE / SCMS QUICK OVERVIEW</div>{overviewError&&<p role="alert" className="mb-4 text-sm font-semibold text-red-600">{overviewError}</p>}<div className="grid grid-cols-2 gap-4 lg:grid-cols-4">{[['Students',o.students],['Cafe Students',o.cafe],['Meals Today',o.mealsToday],['Active Users',o.activeUsers]].map((x,i)=><div key={x[0]} className="rounded-xl p-6 text-white" style={{background:i%2?'#F59E0B':'#3B28A8'}}><div className="text-3xl font-black">{x[1]??'—'}</div><div className="mt-2 text-sm opacity-90">{x[0]}</div></div>)}</div></section>
-  <section className="bg-white py-12"><div className="mx-auto max-w-6xl px-6"><div className="mb-6 text-sm font-bold tracking-widest text-[#f59e0b]">BUILT FOR CAMPUS LIFE / SCMS PLATFORM MODULES</div><div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">{[['01','Student One-Card','Fast, secure QR meal verification'],['02','Cafeteria Operations','Menus, workers, waste and feedback'],['03','Store & Assets','Inventory and replacement workflows'],['04','Reports & Oversight','Clear operational decisions']].map(c=><div className="card p-5" key={c[0]}><div className="text-3xl font-black text-[#0b7ec8]">{c[0]}</div><h3 className="mt-4">{c[1]}</h3><p className="text-sm text-slate-600">{c[2]}</p><NavLink to="/login" className="mt-4 inline-block text-sm font-bold no-underline text-[#0b7ec8]">Explore module →</NavLink></div>)}</div></div></section></Public>
+  return <Public withFooter><div className="relative h-[420px] overflow-hidden bg-[linear-gradient(120deg,#092f50,#0b7ec8)] text-white"><div className="absolute inset-0 opacity-25" style={{background:'radial-gradient(circle at 75% 30%,#facc15 0,transparent 25%),linear-gradient(135deg,#15354a,#0b7ec8)'}}/><div className="relative mx-auto flex h-full max-w-6xl items-center px-6"><div><div className="mb-3 text-sm font-bold tracking-widest text-[#facc15]">{t('MEKDELA AMBA UNIVERSITY')}</div><h1 className="max-w-3xl text-4xl font-black leading-tight md:text-6xl">{t(slides[slide])}</h1><NavLink to="/login" className="mt-7 inline-block rounded-full bg-[#facc15] px-6 py-3 font-bold no-underline text-[#172033]">{t('Open Cafeteria Portal')}</NavLink></div></div></div>
+  <section className="mx-auto max-w-6xl px-6 py-12"><div className="mb-6 text-sm font-bold tracking-widest text-[#0b7ec8]">{t('AT A GLANCE / SCMS QUICK OVERVIEW')}</div>{overviewError&&<p role="alert" className="mb-4 text-sm font-semibold text-red-600">{overviewError}</p>}<div className="grid grid-cols-2 gap-4 lg:grid-cols-4">{[['Students',o.students],['Cafe Students',o.cafe],['Meals Today',o.mealsToday],['Active Users',o.activeUsers]].map((x,i)=><div key={x[0]} className="rounded-xl p-6 text-white" style={{background:i%2?'#F59E0B':'#3B28A8'}}><div className="text-3xl font-black">{x[1]??'—'}</div><div className="mt-2 text-sm opacity-90">{t(x[0])}</div></div>)}</div></section>
+  <section className="bg-white py-12"><div className="mx-auto max-w-6xl px-6"><div className="mb-6 text-sm font-bold tracking-widest text-[#f59e0b]">{t('BUILT FOR CAMPUS LIFE / SCMS PLATFORM MODULES')}</div><div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">{[['01','Student One-Card','Fast, secure QR meal verification'],['02','Cafeteria Operations','Menus, workers, waste and feedback'],['03','Store & Assets','Inventory and replacement workflows'],['04','Reports & Oversight','Clear operational decisions']].map(c=><div className="card p-5" key={c[0]}><div className="text-3xl font-black text-[#0b7ec8]">{c[0]}</div><h3 className="mt-4">{t(c[1])}</h3><p className="text-sm text-slate-600">{t(c[2])}</p><NavLink to="/login" className="mt-4 inline-block text-sm font-bold no-underline text-[#0b7ec8]">{t('Explore module →')}</NavLink></div>)}</div></div></section></Public>
 }
 function About(){return <Public withFooter><AboutPage/></Public>}
 function Contact(){
@@ -111,6 +113,7 @@ function Contact(){
   return <Public withFooter><ContactPage onSubmit={submitContact}/></Public>;
 }
 function Login(){
+  const {t}=useLanguage();
   const [u,setU]=useState('');
   const [p,setP]=useState('');
   const [e,setE]=useState('');
@@ -137,18 +140,18 @@ function Login(){
     finally{setLoading(false)}
   };
   return <><PublicNav/><main className="flex min-h-[calc(100vh-76px)] items-center justify-center bg-[#f7f9fc] px-4 py-8">
-    {sessionRevoked&&<div role="alert" className="fixed left-1/2 top-[92px] z-50 w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-center text-sm font-semibold text-amber-900 shadow-lg">Your session was logged out from another device/browser. Please log in again.</div>}
+    {sessionRevoked&&<div role="alert" className="fixed left-1/2 top-[92px] z-50 w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-center text-sm font-semibold text-amber-900 shadow-lg">{t('Your session was logged out from another device/browser. Please log in again.')}</div>}
     <form onSubmit={submit} className="w-full max-w-lg rounded-[28px] border border-[#dce4ef] bg-white px-7 py-9 shadow-[0_20px_35px_-20px_rgba(27,39,65,0.35)] sm:px-10 sm:py-10">
       <div className="flex flex-col items-center text-center">
         <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-full bg-[#dce4f4]">
           <UniversityLogo className="h-full w-full"/>
         </div>
-        <h1 className="mt-4 text-2xl font-extrabold tracking-tight text-[#252363]">WELCOME BACK TO SCMS</h1>
-        <p className="mt-1 text-sm text-[#68758d]">Access the Student Cafeteria Management System</p>
+        <h1 className="mt-4 text-2xl font-extrabold tracking-tight text-[#252363]">{t('WELCOME BACK TO SCMS')}</h1>
+        <p className="mt-1 text-sm text-[#68758d]">{t('Access the Student Cafeteria Management System')}</p>
       </div>
 
       <div className="mt-8 space-y-4">
-        <label className="block text-sm font-medium text-[#22283a]" htmlFor="login-username">Username</label>
+        <label className="block text-sm font-medium text-[#22283a]" htmlFor="login-username">{t('Username')}</label>
         <div className="relative -mt-3">
           <svg className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-[#98a2b3]" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
             <path d="M3 5h18a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Zm9 7 9-5H3l9 5Zm0 2.3L3 9.4V17h18V9.4l-9 4.9Z"/>
@@ -156,7 +159,7 @@ function Login(){
           <input id="login-username" className="w-full rounded-xl border border-[#dfe5ef] bg-[#eaf0ff] py-3 pl-10 pr-4 text-sm text-[#182033] outline-none transition focus:border-[#393478] focus:ring-2 focus:ring-[#393478]/15" autoComplete="username" required value={u} onChange={event=>setU(event.target.value)}/>
         </div>
 
-        <label className="block text-sm font-medium text-[#22283a]" htmlFor="login-password">Password</label>
+        <label className="block text-sm font-medium text-[#22283a]" htmlFor="login-password">{t('Password')}</label>
         <div className="relative -mt-3">
           <svg className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-[#98a2b3]" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
             <path d="M17 8h-1V6a4 4 0 0 0-8 0v2H7a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2ZM10 6a2 2 0 0 1 4 0v2h-4V6Zm2 11a2 2 0 1 1 0-4 2 2 0 0 1 0 4Z"/>
@@ -172,16 +175,17 @@ function Login(){
 
       {e&&<p className="mt-3 text-sm text-red-600" role="alert">{e}</p>}
       {notice&&<p className="mt-3 text-sm text-[#555d75]" role="status">{notice}</p>}
-      <button className="mt-4 w-full rounded-xl bg-[#29266d] py-3 font-semibold text-white shadow-lg shadow-[#29266d]/15 transition hover:bg-[#211e5b] disabled:cursor-wait disabled:opacity-70" disabled={loading}>{loading?'Signing in…':'Login'}</button>
+      <button className="mt-4 w-full rounded-xl bg-[#29266d] py-3 font-semibold text-white shadow-lg shadow-[#29266d]/15 transition hover:bg-[#211e5b] disabled:cursor-wait disabled:opacity-70" disabled={loading}>{t(loading?'Signing in…':'Login')}</button>
       <div className="mt-4 text-center">
-        <button type="button" className="text-sm font-semibold text-[#252363] hover:underline" onClick={()=>{setE('');setNotice('Contact your SCMS system administrator to reset your password.')}}>Forgot your password?</button>
+        <button type="button" className="text-sm font-semibold text-[#252363] hover:underline" onClick={()=>{setE('');setNotice(t('Contact your SCMS system administrator to reset your password.'))}}>{t('Forgot your password?')}</button>
       </div>
     </form>
   </main></>
 }
 function PasswordField({id,label,value,onChange,visible,onToggle,autoComplete}){
+ const {t}=useLanguage();
  return <div className="mb-4">
-  <label htmlFor={id} className="mb-1 block text-sm font-semibold">{label}</label>
+  <label htmlFor={id} className="mb-1 block text-sm font-semibold">{t(label)}</label>
   <div className="relative">
    <input id={id} type={visible?'text':'password'} required minLength={id==='current-password'?undefined:'8'} autoComplete={autoComplete} className="field pr-12" value={value} onChange={onChange}/>
    <button type="button" onClick={onToggle} aria-label={visible?'Hide password':'Show password'} title={visible?'Hide password':'Show password'} className="absolute inset-y-0 right-0 flex w-12 items-center justify-center text-slate-500 hover:text-[#0b7ec8]">
@@ -192,6 +196,7 @@ function PasswordField({id,label,value,onChange,visible,onToggle,autoComplete}){
 }
 
 function ChangePassword(){
+ const {t}=useLanguage();
  const [current,setCurrent]=useState(''),[p,setP]=useState(''),[confirm,setConfirm]=useState(''),[e,setE]=useState(''),[success,setSuccess]=useState(''),[loading,setLoading]=useState(false);
  const [showCurrent,setShowCurrent]=useState(false),[showNew,setShowNew]=useState(false),[showConfirm,setShowConfirm]=useState(false);
  const nav=useNavigate(),location=useLocation();
@@ -220,20 +225,20 @@ function ChangePassword(){
  return <><PublicNav/><main className="flex min-h-[calc(100vh-76px)] items-center justify-center bg-slate-100 px-4 py-8">
   <form onSubmit={submit} className="card w-full max-w-md p-8">
    <button type="button" onClick={goBack} className="mb-4 inline-flex items-center gap-2 text-sm font-semibold text-[#0b7ec8] hover:underline">&lt;- Back</button>
-   <h1 className="text-2xl font-black">Change Your Password</h1>
-   <p className="my-3 text-sm text-slate-600">Minimum 8 characters; cannot remain 12345678.</p>
+   <h1 className="text-2xl font-black">{t('Change Your Password')}</h1>
+   <p className="my-3 text-sm text-slate-600">{t('Minimum 8 characters; cannot remain 12345678.')}</p>
    <PasswordField id="current-password" label="Current Password" value={current} onChange={event=>setCurrent(event.target.value)} visible={showCurrent} onToggle={()=>setShowCurrent(value=>!value)} autoComplete="current-password"/>
    <PasswordField id="new-password" label="New Password" value={p} onChange={event=>setP(event.target.value)} visible={showNew} onToggle={()=>setShowNew(value=>!value)} autoComplete="new-password"/>
    <PasswordField id="confirm-password" label="Confirm New Password" value={confirm} onChange={event=>setConfirm(event.target.value)} visible={showConfirm} onToggle={()=>setShowConfirm(value=>!value)} autoComplete="new-password"/>
    {e&&<p className="mt-3 text-sm font-semibold text-red-600" role="alert">{e}</p>}
    {success&&<p className="mt-3 text-sm font-semibold text-green-700" role="status">{success}</p>}
-   <button className="btn btn-primary mt-4 w-full" disabled={loading}>{loading?'Updating...':'Set New Password'}</button>
+   <button className="btn btn-primary mt-4 w-full" disabled={loading}>{t(loading?'Updating...':'Set New Password')}</button>
   </form>
  </main></>;
 }
 
 export default function App(){
-  return <BrowserRouter><SessionRevocationGuard/><Routes>
+  return <LanguageProvider><BrowserRouter><SessionRevocationGuard/><Routes>
     <Route path="/" element={<Home/>}/>
     <Route path="/about" element={<About/>}/>
     <Route path="/contact" element={<Contact/>}/>
@@ -246,5 +251,5 @@ export default function App(){
     <Route path="/checker/*" element={<Checker/>}/>
     <Route path="/leader/*" element={<Leader/>}/>
     <Route path="/student/*" element={<Student/>}/>
-  </Routes></BrowserRouter>
+  </Routes></BrowserRouter></LanguageProvider>
 }

@@ -1,15 +1,19 @@
 @import "tailwindcss";
 :root { font-family: Inter, system-ui, sans-serif; color:#172033; background:#eef4f8; }
 * { box-sizing:border-box; }
+html,body,#root { width:100%; max-width:100%; overflow-x:hidden; }
 body { margin:0; min-width:320px; min-height:100vh; }
 button,input,select,textarea { font:inherit; }
-.card { background:white; border-radius:14px; box-shadow:0 8px 25px rgba(27,72,120,.08); border:1px solid #e5edf4; }
+.card { min-width:0; max-width:100%; background:white; border-radius:14px; box-shadow:0 8px 25px rgba(27,72,120,.08); border:1px solid #e5edf4; }
 .btn { border:0; border-radius:8px; padding:.65rem 1rem; cursor:pointer; font-weight:700; }
 .btn-primary { background:#0b7ec8; color:white; }
 .btn-yellow { background:#facc15; color:#172033; }
-.field { width:100%; border:1px solid #ccd9e5; border-radius:8px; padding:.65rem .75rem; background:white; }
+.field { width:100%; min-width:0; max-width:100%; border:1px solid #ccd9e5; border-radius:8px; padding:.65rem .75rem; background:white; }
 .table { width:100%; border-collapse:collapse; }
 .table th,.table td { padding:.7rem; border-bottom:1px solid #edf1f5; text-align:left; }
+@media (max-width:767px) {
+  .table { width:max-content; min-width:100%; max-width:none; }
+}
 aside nav a,
 aside nav button {
   font-weight:800;

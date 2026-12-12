@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import UniversityLogo from './UniversityLogo.jsx';
+import { useLanguage } from './localization.jsx';
 
 const roleNames={
   admin:'System Administrator',
@@ -52,7 +53,7 @@ function UserAvatar({user}){
   </span>;
 }
 
-function RoleName({role}){return roleNames[role]||role||'User'}
+function RoleName({role}){const {t}=useLanguage();return t(roleNames[role]||role||'User')}
 const profileNameParts=user=>{
   const [legacyFirst,...legacyLast]=(user.full_name||'').trim().split(/\s+/);
   return {first_name:user.first_name||legacyFirst||'',last_name:user.last_name||legacyLast.join(' ')};
@@ -60,11 +61,14 @@ const profileNameParts=user=>{
 
 export default function PortalLayout({base,title,links,children}){
   const [user,setUser]=useState(()=>JSON.parse(localStorage.getItem('scms_user')||'null'));
+  const {language,setLanguage,t}=useLanguage();
   const navigate=useNavigate();
   const location=useLocation();
   const [popover,setPopover]=useState(null);
+  const [mobileMenuOpen,setMobileMenuOpen]=useState(false);
+  const [isMobile,setIsMobile]=useState(()=>window.matchMedia('(max-width: 767px)').matches);
+  const mobileMenuButton=useRef(null);
   const [modal,setModal]=useState(null);
-  const [language,setLanguage]=useState(()=>localStorage.getItem('scms_language')||'en');
   const [theme,setTheme]=useState(()=>localStorage.getItem('scms_theme')||user.theme_preference||'bright');
   const [sessions,setSessions]=useState([]);
   const [newLoginAlert,setNewLoginAlert]=useState(false);
@@ -85,8 +89,34 @@ export default function PortalLayout({base,title,links,children}){
     return next;
   });
   const dashboard=dashboards[user.role]||base;
-  const updateLanguage=value=>{setLanguage(value);localStorage.setItem('scms_language',value);setPopover(null)};
+  const closeMobileMenu=()=>setMobileMenuOpen(false);
+  const updateLanguage=value=>{setLanguage(value);setPopover(null)};
   useEffect(()=>{document.documentElement.dataset.theme=theme;localStorage.setItem('scms_theme',theme)},[theme]);
+  useEffect(()=>{
+    const mediaQuery=window.matchMedia('(max-width: 767px)');
+    const updateViewport=event=>{
+      setIsMobile(event.matches);
+      if(!event.matches)setMobileMenuOpen(false);
+    };
+    mediaQuery.addEventListener('change',updateViewport);
+    return ()=>mediaQuery.removeEventListener('change',updateViewport);
+  },[]);
+  useEffect(()=>{
+    if(!mobileMenuOpen)return undefined;
+    const previousOverflow=document.body.style.overflow;
+    const closeOnEscape=event=>{
+      if(event.key==='Escape'){
+        setMobileMenuOpen(false);
+        mobileMenuButton.current?.focus();
+      }
+    };
+    document.body.style.overflow='hidden';
+    window.addEventListener('keydown',closeOnEscape);
+    return ()=>{
+      document.body.style.overflow=previousOverflow;
+      window.removeEventListener('keydown',closeOnEscape);
+    };
+  },[mobileMenuOpen]);
   const loadSessions=async()=>{
     try{
       const token=localStorage.getItem('scms_token');
@@ -171,36 +201,49 @@ export default function PortalLayout({base,title,links,children}){
     finally{setProfileSaving(false);}
   };
 
-  return <div className="min-h-screen bg-[#eef4f8]" data-theme={theme}>
-    <header className="fixed left-0 right-0 top-0 z-40 flex h-[76px] items-center justify-between bg-[#0E7CC2] px-5 text-white">
-      <div className="flex items-center gap-3">
-        <UniversityLogo/>
-        <div><div className="font-bold md:text-lg">Mekdela Amba University</div><div className="text-xs opacity-90">{title}</div></div>
+  return <div className="min-h-screen overflow-x-hidden bg-[#eef4f8]" data-theme={theme}>
+    <header className="fixed left-0 right-0 top-0 z-40 flex h-[76px] items-center justify-between gap-2 bg-[#0E7CC2] px-2 text-white sm:px-5">
+      <div className="flex min-w-0 items-center gap-2 md:gap-3">
+        <button
+          ref={mobileMenuButton}
+          type="button"
+          aria-label={t(mobileMenuOpen?'Close navigation menu':'Open navigation menu')}
+          aria-expanded={mobileMenuOpen}
+          aria-controls="portal-sidebar"
+          onClick={()=>setMobileMenuOpen(open=>!open)}
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white text-[#0b64a0] shadow-sm md:hidden"
+        >
+          {mobileMenuOpen
+            ? <span aria-hidden="true" className="text-2xl font-black leading-none">×</span>
+            : <span aria-hidden="true" className="text-2xl font-black leading-none">☰</span>}
+        </button>
+        <UniversityLogo className="hidden h-10 w-10 md:block"/>
+        <div className="min-w-0 max-w-[92px] md:max-w-none"><div className="truncate text-[13px] font-bold leading-tight md:text-lg">{t('Mekdela Amba University')}</div><div className="truncate text-[11px] opacity-90 md:text-xs">{t(title)}</div></div>
       </div>
-      <div className="flex items-center gap-2 sm:gap-3">
+      <div className="flex shrink-0 items-center gap-1 md:gap-3">
         <div className="relative">
-          <button type="button" onClick={()=>setPopover(popover==='language'?null:'language')} aria-expanded={popover==='language'} className="flex items-center gap-2 rounded-full border border-white/30 bg-white/10 px-3 py-2 text-sm hover:bg-white/20">
-            <Icon name="globe" className="h-4 w-4"/><span>{language==='am'?'ET አማርኛ':'GB English'}</span><Icon name="chevron" className="h-4 w-4" strokeWidth={3}/>
+          <button type="button" onClick={()=>setPopover(popover==='language'?null:'language')} aria-expanded={popover==='language'} className="flex items-center gap-2 rounded-full border border-white/30 bg-white/10 px-2 py-2 text-sm hover:bg-white/20 md:px-3">
+            <Icon name="globe" className="h-4 w-4"/><span className="hidden md:inline">{language==='am'?'ET አማርኛ':'GB English'}</span><Icon name="chevron" className="hidden h-4 w-4 md:block" strokeWidth={3}/>
           </button>
           {popover==='language'&&<div className="absolute right-0 z-50 mt-2 w-52 rounded-xl border border-slate-200 bg-white p-2 text-slate-800 shadow-xl">
-            <button type="button" onClick={()=>updateLanguage('en')} className="block w-full rounded-lg px-3 py-2 text-left hover:bg-slate-100">🇬🇧 English</button>
+            <button type="button" onClick={()=>updateLanguage('en')} className="block w-full rounded-lg px-3 py-2 text-left hover:bg-slate-100">🇬🇧 {t('English')}</button>
             <button type="button" onClick={()=>updateLanguage('am')} className="block w-full rounded-lg px-3 py-2 text-left hover:bg-slate-100">🇪🇹 አማርኛ</button>
           </div>}
         </div>
         <div className="relative">
-          <button type="button" aria-label="Notifications" aria-expanded={popover==='notifications'} onClick={()=>setPopover(popover==='notifications'?null:'notifications')} className="flex h-10 w-10 items-center justify-center rounded-full text-white hover:bg-white/15">
+          <button type="button" aria-label={t('Notifications')} aria-expanded={popover==='notifications'} onClick={()=>setPopover(popover==='notifications'?null:'notifications')} className="hidden h-10 w-10 items-center justify-center rounded-full text-white hover:bg-white/15 md:flex">
             <Icon name="bell" className="h-5 w-5"/>
           </button>
           {popover==='notifications'&&<div className="absolute right-0 z-50 mt-2 w-72 rounded-2xl border border-slate-200 bg-white p-4 text-slate-800 shadow-xl">
-            <h2 className="font-bold">Notifications</h2>
-            {newLoginAlert?<p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm font-semibold text-amber-800">በሌላ Chrome / መሳሪያ ሲገባ ማሳወቂያ — Your account was accessed from another session.</p>:<p className="mt-3 rounded-lg bg-slate-50 p-3 text-sm text-slate-600">You're all caught up.</p>}
+            <h2 className="font-bold">{t('Notifications')}</h2>
+            {newLoginAlert?<p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm font-semibold text-amber-800">በሌላ Chrome / መሳሪያ ሲገባ ማሳወቂያ — {t('Your account was accessed from another session.')}</p>:<p className="mt-3 rounded-lg bg-slate-50 p-3 text-sm text-slate-600">{t("You're all caught up.")}</p>}
           </div>}
         </div>
         <div className="relative">
-          <button type="button" aria-label="Open profile menu" aria-expanded={popover==='profile'} onClick={()=>setPopover(popover==='profile'?null:'profile')} className="flex max-w-[190px] items-center gap-2 rounded-full border border-white/40 bg-white/15 py-1 pl-1.5 pr-4 text-sm hover:bg-white/25">
+          <button type="button" aria-label={t('Open profile menu')} aria-expanded={popover==='profile'} onClick={()=>setPopover(popover==='profile'?null:'profile')} className="flex max-w-[190px] items-center gap-1 rounded-full border border-white/40 bg-white/15 py-1 pl-1 pr-1 text-xs md:gap-2 md:pl-1.5 md:pr-4 md:text-sm">
             <UserAvatar user={user}/>
-            <span className="min-w-0 truncate">@{user.username}</span>
-            <Icon name="chevron" className={`h-4 w-4 shrink-0 transition-transform ${popover==='profile'?'rotate-180':''}`} strokeWidth={3}/>
+            <span className="hidden min-w-0 truncate md:inline">@{user.username}</span>
+            <Icon name="chevron" className={`hidden h-4 w-4 shrink-0 transition-transform md:block ${popover==='profile'?'rotate-180':''}`} strokeWidth={3}/>
           </button>
           {popover==='profile'&&<div className="absolute right-0 z-50 mt-2 w-64 rounded-2xl border border-slate-200 bg-white p-2 text-slate-800 shadow-xl">
             <div className="px-3 py-3">
@@ -208,77 +251,87 @@ export default function PortalLayout({base,title,links,children}){
               <span className="mt-2 inline-flex rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700"><RoleName role={user.role}/></span>
             </div>
             <div className="my-1 border-t border-slate-200"/>
-            <NavLink to={dashboard} onClick={()=>setPopover(null)} className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm hover:bg-slate-100"><Icon name="home" className="h-4 w-4"/>My Dashboard</NavLink>
-            <button type="button" onClick={openProfile} className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-slate-100"><Icon name="user" className="h-4 w-4"/>View Profile</button>
-            <NavLink to="/change-password" onClick={()=>setPopover(null)} className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm hover:bg-slate-100"><Icon name="key" className="h-4 w-4"/>Change Password</NavLink>
-            <button type="button" onClick={()=>{setPopover(null);setModal('settings');setSettingsError('');loadSessions()}} className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-slate-100"><Icon name="settings" className="h-4 w-4"/>Dashboard Settings</button>
+            <NavLink to={dashboard} onClick={()=>setPopover(null)} className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm hover:bg-slate-100"><Icon name="home" className="h-4 w-4"/>{t('My Dashboard')}</NavLink>
+            <button type="button" onClick={openProfile} className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-slate-100"><Icon name="user" className="h-4 w-4"/>{t('View Profile')}</button>
+            <NavLink to="/change-password" onClick={()=>setPopover(null)} className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm hover:bg-slate-100"><Icon name="key" className="h-4 w-4"/>{t('Change Password')}</NavLink>
+            <button type="button" onClick={()=>{setPopover(null);setModal('settings');setSettingsError('');loadSessions()}} className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-slate-100"><Icon name="settings" className="h-4 w-4"/>{t('Dashboard Settings')}</button>
             <div className="my-1 border-t border-slate-200"/>
-            <button type="button" onClick={signOut} className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-semibold text-red-600 hover:bg-red-50"><Icon name="logout" className="h-4 w-4"/>Logout</button>
+            <button type="button" onClick={signOut} className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-semibold text-red-600 hover:bg-red-50"><Icon name="logout" className="h-4 w-4"/>{t('Logout')}</button>
           </div>}
         </div>
       </div>
     </header>
-    <aside className="fixed bottom-0 left-0 top-[76px] w-[230px] overflow-y-auto bg-[linear-gradient(180deg,#1685c9,#0b64a0)] px-3 py-5 text-white">
-      <nav className="space-y-1">{menuLinks.map(link=>{
+    {mobileMenuOpen&&    <button type="button" aria-label={t('Close navigation menu')} className="fixed inset-x-0 bottom-0 top-[76px] z-40 bg-slate-950/60 md:hidden" onClick={closeMobileMenu}/>}
+    <aside
+      id="portal-sidebar"
+      aria-label={`${title} navigation`}
+      aria-hidden={isMobile&&!mobileMenuOpen}
+      inert={isMobile&&!mobileMenuOpen}
+      className={`fixed bottom-0 left-0 top-[76px] z-50 flex w-[min(85vw,300px)] flex-col overflow-y-auto bg-[linear-gradient(180deg,#1685c9,#0b64a0)] px-3 py-4 text-white transition-transform duration-300 ease-in-out md:w-[230px] md:translate-x-0 ${mobileMenuOpen?'translate-x-0':'-translate-x-full'}`}
+    >
+      <div className="mb-3 flex justify-end md:hidden">
+        <button type="button" aria-label={t('Close navigation menu')} onClick={closeMobileMenu} className="flex min-h-11 min-w-11 items-center justify-center rounded-lg bg-white/15 text-2xl font-black text-white">×</button>
+      </div>
+      <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto">{menuLinks.map(link=>{
         if(link.children){
           const expanded=expandedMenus.has(link.to)||link.children.some(child=>location.pathname===child.to);
           return <div key={link.to}>
-            <button type="button" title={link.title||link.label} aria-expanded={expanded} onClick={()=>toggleMenu(link.to)} className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left font-extrabold whitespace-nowrap ${location.pathname.startsWith(link.to)?'bg-white/15 text-white':'text-white hover:bg-white/10'}`}>
-              {link.icon&&<Icon name={link.icon} className="h-4 w-4 shrink-0"/>}<span className="flex-1">{link.label}</span><Icon name="chevron" className={`h-5 w-5 shrink-0 text-white transition-transform ${expanded?'rotate-180':''}`} strokeWidth={3}/>
+            <button type="button" title={t(link.title||link.label)} aria-expanded={expanded} onClick={()=>toggleMenu(link.to)} className={`flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2 text-left font-extrabold ${location.pathname.startsWith(link.to)?'bg-white/15 text-white':'text-white hover:bg-white/10'}`}>
+              {link.icon&&<Icon name={link.icon} className="h-4 w-4 shrink-0"/>}<span className="min-w-0 flex-1 break-words">{t(link.label)}</span><Icon name="chevron" className={`h-5 w-5 shrink-0 text-white transition-transform ${expanded?'rotate-180':''}`} strokeWidth={3}/>
             </button>
-            {expanded&&<div className="ml-4 mt-1 space-y-1 overflow-x-auto border-l border-white/25 pl-2">{link.children.map(child=><NavLink key={child.to} end to={child.to} title={child.title||child.label} className={({isActive})=>`block whitespace-nowrap rounded-lg px-3 py-2 text-sm font-extrabold no-underline ${isActive?'bg-white text-[#0b64a0]':'text-white hover:bg-white/10'}`}>{child.label}</NavLink>)}</div>}
+            {expanded&&<div className="ml-4 mt-1 space-y-1 border-l border-white/25 pl-2">{link.children.map(child=><NavLink key={child.to} end to={child.to} title={t(child.title||child.label)} onClick={closeMobileMenu} className={({isActive})=>`flex min-h-11 items-center break-words rounded-lg px-3 py-2 text-sm font-extrabold no-underline ${isActive?'bg-white text-[#0b64a0]':'text-white hover:bg-white/10'}`}>{t(child.label)}</NavLink>)}</div>}
           </div>;
         }
-        return <NavLink key={link.to} end={link.to===base} to={link.to} title={link.title||link.label} className={({isActive})=>`flex items-center gap-3 whitespace-nowrap rounded-lg px-3 py-2 font-extrabold no-underline ${isActive?'bg-white text-[#0b64a0]':'text-white'}`}>{link.icon&&<Icon name={link.icon} className="h-4 w-4 shrink-0"/>}<span>{link.label}</span></NavLink>;
+        return <NavLink key={link.to} end={link.to===base} to={link.to} title={t(link.title||link.label)} onClick={closeMobileMenu} className={({isActive})=>`flex min-h-11 items-center gap-3 break-words rounded-lg px-3 py-2 font-extrabold no-underline ${isActive?'bg-white text-[#0b64a0]':'text-white'}`}>{link.icon&&<Icon name={link.icon} className="h-4 w-4 shrink-0"/>}<span className="min-w-0">{t(link.label)}</span></NavLink>;
       })}</nav>
-      <div className="absolute bottom-5 left-4 right-4 text-center text-xs opacity-80">“Better Dining, Better Service, Stronger Campus”</div>
+      <div className="mt-4 shrink-0 px-1 pt-2 text-center text-xs opacity-80">{t('Better Dining, Better Service, Stronger Campus')}</div>
     </aside>
-    <main className="ml-[230px] pt-[76px]"><div className="p-6">{children}</div></main>
+    <main className="min-w-0 max-w-full overflow-x-hidden pt-[76px] md:ml-[230px]"><div className="min-w-0 p-4 sm:p-6">{children}</div></main>
     {modal&&<div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/50 p-4" onClick={()=>setModal(null)}>
       <section role="dialog" aria-modal="true" className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 text-slate-800 shadow-2xl" onClick={event=>event.stopPropagation()}>
         {modal==='profile'?<>
-          <h2 className="text-xl font-bold">Profile Details</h2>
+          <h2 className="text-xl font-bold">{t('Profile Details')}</h2>
           <div className="mt-5 flex items-center gap-4">
             <span className="flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-full bg-slate-100 text-2xl font-bold text-[#0E7CC2]">
               {(profilePreview||user.avatar_url||user.photo_url||user.photo_path)?<img src={profilePreview||user.avatar_url||user.photo_url||user.photo_path} alt={`${user.full_name||user.username} profile photo`} className="h-full w-full object-cover"/>:<span>{(user.full_name||user.username||'?').trim().split(/\s+/).slice(0,2).map(part=>part[0]).join('').toUpperCase()}</span>}
             </span>
-            {profileEditing&&<label className="btn btn-primary cursor-pointer">Change Photo<input type="file" accept="image/*" className="hidden" onChange={selectProfilePhoto}/></label>}
+            {profileEditing&&<label className="btn btn-primary cursor-pointer">{t('Change Photo')}<input type="file" accept="image/*" className="hidden" onChange={selectProfilePhoto}/></label>}
           </div>
           {profileEditing?<form className="mt-5 space-y-4" onSubmit={saveProfile}>
-            <label className="block text-sm font-semibold">First Name<input required className="field mt-1" value={profileDraft.first_name} onChange={event=>setProfileDraft({...profileDraft,first_name:event.target.value})}/></label>
-            <label className="block text-sm font-semibold">Last Name<input required className="field mt-1" value={profileDraft.last_name} onChange={event=>setProfileDraft({...profileDraft,last_name:event.target.value})}/></label>
-            <div className="grid gap-3 sm:grid-cols-2"><div><p className="text-sm text-slate-500">Username</p><p className="font-semibold">@{user.username}</p></div><div><p className="text-sm text-slate-500">Role</p><p className="font-semibold"><RoleName role={user.role}/></p></div>{user.team_group&&<div><p className="text-sm text-slate-500">Team Group</p><p className="font-semibold">{user.team_group}</p></div>}<div><p className="text-sm text-slate-500">Account Status</p><p className="font-semibold capitalize">{user.status||'active'}</p></div></div>
+            <label className="block text-sm font-semibold">{t('First Name')}<input required className="field mt-1" value={profileDraft.first_name} onChange={event=>setProfileDraft({...profileDraft,first_name:event.target.value})}/></label>
+            <label className="block text-sm font-semibold">{t('Last Name')}<input required className="field mt-1" value={profileDraft.last_name} onChange={event=>setProfileDraft({...profileDraft,last_name:event.target.value})}/></label>
+            <div className="grid gap-3 sm:grid-cols-2"><div><p className="text-sm text-slate-500">{t('Username')}</p><p className="font-semibold">@{user.username}</p></div><div><p className="text-sm text-slate-500">{t('Role')}</p><p className="font-semibold"><RoleName role={user.role}/></p></div>{user.team_group&&<div><p className="text-sm text-slate-500">{t('Team Group')}</p><p className="font-semibold">{user.team_group}</p></div>}<div><p className="text-sm text-slate-500">{t('Account Status')}</p><p className="font-semibold capitalize">{t(user.status||'active')}</p></div></div>
             {profileError&&<p className="text-sm font-semibold text-red-600">{profileError}</p>}
-            <div className="flex gap-2"><button className="btn btn-primary" disabled={profileSaving}>{profileSaving?'Saving...':'Save Changes'}</button><button type="button" className="btn" onClick={cancelProfile}>Cancel</button></div>
+            <div className="flex gap-2"><button className="btn btn-primary" disabled={profileSaving}>{profileSaving?t('Saving...'):t('Save Changes')}</button><button type="button" className="btn" onClick={cancelProfile}>{t('Cancel')}</button></div>
           </form>:<>
           <dl className="mt-5 grid gap-4 sm:grid-cols-2">
-            <div><dt className="text-sm text-slate-500">Full Name</dt><dd className="font-semibold">{user.full_name}</dd></div>
-            <div><dt className="text-sm text-slate-500">Username</dt><dd className="font-semibold">@{user.username}</dd></div>
-            <div><dt className="text-sm text-slate-500">Role</dt><dd className="font-semibold"><RoleName role={user.role}/></dd></div>
-            {user.team_group&&<div><dt className="text-sm text-slate-500">Team Group</dt><dd className="font-semibold">{user.team_group}</dd></div>}
-            <div><dt className="text-sm text-slate-500">Account Status</dt><dd className="font-semibold capitalize">{user.status||'active'}</dd></div>
+            <div><dt className="text-sm text-slate-500">{t('Full Name')}</dt><dd className="font-semibold">{user.full_name}</dd></div>
+            <div><dt className="text-sm text-slate-500">{t('Username')}</dt><dd className="font-semibold">@{user.username}</dd></div>
+            <div><dt className="text-sm text-slate-500">{t('Role')}</dt><dd className="font-semibold"><RoleName role={user.role}/></dd></div>
+            {user.team_group&&<div><dt className="text-sm text-slate-500">{t('Team Group')}</dt><dd className="font-semibold">{user.team_group}</dd></div>}
+            <div><dt className="text-sm text-slate-500">{t('Account Status')}</dt><dd className="font-semibold capitalize">{t(user.status||'active')}</dd></div>
           </dl>
           </>}
-          <button type="button" className="btn btn-primary mt-5" onClick={()=>setProfileEditing(true)}>Edit Profile</button>
+          <button type="button" className="btn btn-primary mt-5" onClick={()=>setProfileEditing(true)}>{t('Edit Profile')}</button>
         </>:<>
-          <h2 className="text-xl font-bold">Dashboard Settings</h2>
+          <h2 className="text-xl font-bold">{t('Dashboard Settings')}</h2>
           <div className="mt-5 grid gap-4 sm:grid-cols-2">
-            <label className="flex flex-col gap-2"><span className="text-sm font-semibold">Language</span><select className="field" value={language} onChange={event=>updateLanguage(event.target.value)}><option value="en">English</option><option value="am">አማርኛ</option></select></label>
-            <label className="flex flex-col gap-2"><span className="text-sm font-semibold">Theme</span><select className="field" value={theme} onChange={event=>updateTheme(event.target.value)}><option value="bright">Light / Bright</option><option value="dark">Dark</option></select></label>
+            <label className="flex flex-col gap-2"><span className="text-sm font-semibold">{t('Language')}</span><select className="field" value={language} onChange={event=>updateLanguage(event.target.value)}><option value="en">{t('English')}</option><option value="am">አማርኛ</option></select></label>
+            <label className="flex flex-col gap-2"><span className="text-sm font-semibold">{t('Theme')}</span><select className="field" value={theme} onChange={event=>updateTheme(event.target.value)}><option value="bright">{t('Light / Bright')}</option><option value="dark">{t('Dark')}</option></select></label>
           </div>
           <div className="mt-5 rounded-xl bg-slate-50 p-4">
-            <h3 className="mb-3 font-semibold">Quick account preferences</h3>
-            <dl className="space-y-2 text-sm"><div className="flex justify-between gap-4"><dt className="text-slate-500">Role</dt><dd className="text-right font-medium"><RoleName role={user.role}/></dd></div><div className="flex justify-between gap-4"><dt className="text-slate-500">Team Group</dt><dd className="font-medium">{user.team_group||'Not assigned'}</dd></div><div className="flex justify-between gap-4"><dt className="text-slate-500">Account Status</dt><dd className="font-medium capitalize">{user.status||'active'}</dd></div><div className="flex justify-between gap-4"><dt className="text-slate-500">Password</dt><dd className="font-medium">{user.must_change_password?'Change required':'Up to date'}</dd></div></dl>
+            <h3 className="mb-3 font-semibold">{t('Quick account preferences')}</h3>
+            <dl className="space-y-2 text-sm"><div className="flex justify-between gap-4"><dt className="text-slate-500">{t('Role')}</dt><dd className="text-right font-medium"><RoleName role={user.role}/></dd></div><div className="flex justify-between gap-4"><dt className="text-slate-500">{t('Team Group')}</dt><dd className="font-medium">{user.team_group||t('Not assigned')}</dd></div><div className="flex justify-between gap-4"><dt className="text-slate-500">{t('Account Status')}</dt><dd className="font-medium capitalize">{t(user.status||'active')}</dd></div><div className="flex justify-between gap-4"><dt className="text-slate-500">{t('Password')}</dt><dd className="font-medium">{user.must_change_password?t('Change required'):t('Up to date')}</dd></div></dl>
           </div>
           <section className="mt-5 rounded-xl border border-slate-200 bg-white p-4" aria-labelledby="active-sessions-title">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h3 id="active-sessions-title" className="font-semibold">Active Sessions</h3>
-              {sessions.length>1&&<button type="button" onClick={revokeOtherSessions} className="text-sm font-semibold text-red-600 hover:underline">Logout Other Sessions</button>}
+              <h3 id="active-sessions-title" className="font-semibold">{t('Active Sessions')}</h3>
+              {sessions.length>1&&<button type="button" onClick={revokeOtherSessions} className="text-sm font-semibold text-red-600 hover:underline">{t('Logout Other Sessions')}</button>}
             </div>
-            <p className="mt-1 text-xs text-slate-500">New login from another Chrome/device is shown as a security alert.</p>
+            <p className="mt-1 text-xs text-slate-500">{t('New login from another Chrome/device is shown as a security alert.')}</p>
             {newLoginAlert&&<p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm font-semibold text-amber-800">በሌላ Chrome / መሳሪያ ሲገባ ማሳወቂያ</p>}
             <div className="mt-3 space-y-3">
-              {sessions.length===0?<p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-500">No active sessions found.</p>:sessions.map(session=>{
+              {sessions.length===0?<p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-500">{t('No active sessions found.')}</p>:sessions.map(session=>{
                 const current=session.session_id===localStorage.getItem('scms_session_id');
                 return <div key={session.session_id} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
                   <div className="flex flex-wrap items-start justify-between gap-3">
@@ -286,7 +339,7 @@ export default function PortalLayout({base,title,links,children}){
                       <p className="text-sm font-semibold">{session.device_label}</p>
                       <p className="mt-1 text-xs text-slate-500">{session.ip_address||'IP unavailable'} · {new Date(session.last_active_at).toLocaleString()}</p>
                     </div>
-                    {current?<span className="rounded-full bg-green-100 px-2 py-1 text-xs font-semibold text-green-700">Current Session</span>:<button type="button" onClick={()=>revokeSession(session.session_id)} className="text-xs font-semibold text-red-600 hover:underline">Logout / Revoke</button>}
+                    {current?<span className="rounded-full bg-green-100 px-2 py-1 text-xs font-semibold text-green-700">{t('Current Session')}</span>:<button type="button" onClick={()=>revokeSession(session.session_id)} className="text-xs font-semibold text-red-600 hover:underline">{t('Logout / Revoke')}</button>}
                   </div>
                 </div>;
               })}
@@ -294,7 +347,7 @@ export default function PortalLayout({base,title,links,children}){
             {settingsError&&<p className="mt-3 text-sm font-semibold text-red-600" role="alert">{settingsError}</p>}
           </section>
         </>}
-        <button type="button" onClick={()=>setModal(null)} className="btn btn-primary mt-6">Close</button>
+        <button type="button" onClick={()=>setModal(null)} className="btn btn-primary mt-6">{t('Close')}</button>
       </section>
     </div>}
   </div>;

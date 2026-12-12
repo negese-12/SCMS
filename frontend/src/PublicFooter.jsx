@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
+import { useLanguage } from './localization.jsx';
 
 const developers = [
   ['Addisu Demlew', 'MAU1600069'],
@@ -24,6 +25,7 @@ function ContactIcon({ children }) {
 export default function PublicFooter() {
   const [creditsOpen, setCreditsOpen] = useState(false);
   const location = useLocation();
+  const { t } = useLanguage();
 
   const handleInquiryClick = event => {
     if (location.pathname !== '/contact') return;
@@ -43,7 +45,7 @@ export default function PublicFooter() {
   return <footer className="w-full bg-[#2292D6] text-white">
     <div className="mx-auto grid max-w-6xl gap-10 px-6 py-10 md:grid-cols-2 md:items-center md:py-12">
       <section className="text-center">
-        <h2 className="mb-5 text-2xl font-bold">Follow Us</h2>
+        <h2 className="mb-5 text-2xl font-bold">{t('Follow Us')}</h2>
         <div className="flex justify-center gap-4">
           {socialLinks.map(link=><a key={link.label} href={link.href} target="_blank" rel="noreferrer" aria-label={link.label} className="flex h-10 w-10 items-center justify-center rounded-full bg-white/15 transition hover:bg-white/25">
             <svg className="h-5 w-5 fill-current" viewBox="0 0 24 24" aria-hidden="true">{link.icon}</svg>
@@ -52,7 +54,7 @@ export default function PublicFooter() {
       </section>
 
       <section className="ml-auto w-full max-w-sm rounded-2xl bg-[#1778B8]/70 p-6">
-        <h2 className="mb-5 text-center text-2xl font-bold">Contact</h2>
+        <h2 className="mb-5 text-center text-2xl font-bold">{t('Contact')}</h2>
         <div className="space-y-4">
           <a className="flex items-center gap-3 text-white no-underline hover:underline" href="mailto:cafeteria@mau.edu.et">
             <ContactIcon><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></ContactIcon>
@@ -68,7 +70,7 @@ export default function PublicFooter() {
           </div>
           <Link className="flex items-center gap-3 font-semibold text-white underline underline-offset-2" to="/contact" onClick={handleInquiryClick}>
             <ContactIcon><path d="M4 4h16v12H7l-3 3V4Z"/><path d="m8 8 4 3 4-3"/></ContactIcon>
-            <span>Send Inquiry -&gt;</span>
+            <span>{t('Send Inquiry ->')}</span>
           </Link>
         </div>
       </section>
@@ -76,8 +78,8 @@ export default function PublicFooter() {
 
     <div className="border-t border-white/20">
       <div className="mx-auto flex max-w-6xl flex-col gap-2 px-6 py-4 text-sm sm:flex-row sm:items-center sm:justify-between">
-        <p>© 2026 Mekdela Amba University. All Rights Reserved.</p>
-        <button type="button" onClick={()=>setCreditsOpen(true)} className="self-start text-left text-white underline underline-offset-2 sm:self-auto">Developed by Group 5 (IT Students)</button>
+        <p>© 2026 Mekdela Amba University. {t('All Rights Reserved.')}</p>
+        <button type="button" onClick={()=>setCreditsOpen(true)} className="self-start text-left text-white underline underline-offset-2 sm:self-auto">{t('Developed by Group 5 (IT Students)')}</button>
       </div>
     </div>
 
@@ -86,19 +88,19 @@ export default function PublicFooter() {
         <header className="flex items-center justify-between gap-3 bg-[#1E1B4B] px-5 py-3.5 text-white">
           <div className="flex min-w-0 items-center gap-3">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/10 font-mono text-lg" aria-hidden="true">&lt;/&gt;</span>
-            <h2 id="developer-credits-title" className="text-sm font-bold sm:text-base">Developed By Group 5 (IT Students)</h2>
+            <h2 id="developer-credits-title" className="text-sm font-bold sm:text-base">{t('Developed By Group 5 (IT Students)')}</h2>
           </div>
-          <button type="button" onClick={()=>setCreditsOpen(false)} aria-label="Close developer credits" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-xl leading-none text-white/80 transition hover:bg-white/10 hover:text-white">✕</button>
+          <button type="button" onClick={()=>setCreditsOpen(false)} aria-label={t('Close developer credits')} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-xl leading-none text-white/80 transition hover:bg-white/10 hover:text-white">✕</button>
         </header>
         <div className="bg-white p-5">
-          <p className="text-center text-sm text-slate-600">Designed and developed for Mekdela Amba University by:</p>
+          <p className="text-center text-sm text-slate-600">{t('Designed and developed for Mekdela Amba University by:')}</p>
           <div className="my-4 grid grid-cols-2 gap-3">
             {developers.map(([name, id])=><div key={id} className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-center">
               <p className="text-sm font-bold text-slate-800">{name}</p>
               <p className="mt-1 text-xs text-slate-500">{id}</p>
             </div>)}
           </div>
-          <button type="button" onClick={()=>setCreditsOpen(false)} className="w-full rounded-xl bg-[#1E1B4B] py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-950">Close</button>
+          <button type="button" onClick={()=>setCreditsOpen(false)} className="w-full rounded-xl bg-[#1E1B4B] py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-950">{t('Close')}</button>
         </div>
       </section>
     </div>}
