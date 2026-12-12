@@ -24,13 +24,36 @@ const api=async(path,options={})=>{
 const getUser=()=>{try{return JSON.parse(localStorage.getItem('scms_user'))}catch{return null}};
 const Logo=()=> <UniversityLogo className="h-20 w-20"/>;
 
-const browserFetch=window.fetch.bind(window);
-window.fetch=async(...args)=>{
-  const response=await browserFetch(...args);
-  if(response.status===401){
-    const data=await response.clone().json().catch(()=>({}));
-    if(data.error==='Session has been revoked')window.dispatchEvent(new Event('scms:session-revoked'));
+// Use the Render backend in production and the Vite proxy/local API in development.
+const API_BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\\/+$/ '', '');
+
+const browserFetch = window.fetch.bind(window);
+
+window.fetch = async (...args) => {
+  const [input, options] = args;
+  let fetchArgs = args;
+
+  // All SCMS API calls use paths beginning with /api/.
+  // Prefix only those requests; leave assets and other URLs unchanged.
+  if (typeof input === 'string' && input.startsWith('/api/')) {
+    fetchArgs = [`${API_BASE_URL}${input}`, options];
+  } else if (input instanceof URL && input.pathname.startsWith('/api/')) {
+    fetchArgs = [
+      `${API_BASE_URL}${input.pathname}${input.search}${input.hash}`,
+      options
+    ];
   }
+
+  const response = await browserFetch(...fetchArgs);
+
+  if (response.status === 401) {
+    const data = await response.clone().json().catch(() => ({}));
+
+    if (data.error === 'Session has been revoked') {
+      window.dispatchEvent(new Event('scms:session-revoked'));
+    }
+  }
+
   return response;
 };
 
