@@ -130,7 +130,11 @@ export default function PortalLayout({base,title,links,children}){
   useEffect(()=>{
     loadSessions();
     const interval=window.setInterval(loadSessions,30000);
-    return ()=>window.clearInterval(interval);
+    window.addEventListener('focus',loadSessions);
+    return ()=>{
+      window.clearInterval(interval);
+      window.removeEventListener('focus',loadSessions);
+    };
   },[]);
   const updateTheme=async value=>{
     setTheme(value);setSettingsError('');

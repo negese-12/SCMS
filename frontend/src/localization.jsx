@@ -103,6 +103,8 @@ const amharic = {
   'Back':'ተመለስ',
   'MEKDELA AMBA UNIVERSITY':'መቅደላ አምባ ዩኒቨርሲቲ',
   'Your session was logged out from another device/browser. Please log in again.':'ክፍለ ጊዜዎ በሌላ መሣሪያ/አሳሽ ስለወጣ እባክዎ እንደገና ይግቡ።',
+  'You were logged out because your account signed in on another device/session.':'መለያዎ በሌላ መሣሪያ/ክፍለ ጊዜ ላይ ስለገባ ከመለያዎ ወጥተዋል።',
+  'Your session is invalid or inactive. Please log in again.':'ክፍለ ጊዜዎ የተሳሳተ ወይም ንቁ አይደለም። እባክዎ እንደገና ይግቡ።',
   'Mekdela Amba University':'መቅደላ አምባ ዩኒቨርሲቲ',
   'Store & Property Office':'የመጋዘንና ንብረት ጽሕፈት ቤት',
   'Better Dining, Better Service, Stronger Campus':'የተሻለ ምግብ፣ የተሻለ አገልግሎት፣ ጠንካራ ዩኒቨርሲቲ',

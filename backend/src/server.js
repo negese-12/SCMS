@@ -110,38 +110,60 @@ const canonicalTeam = value=>{
 
 function auth(requiredRoles) {
   return async (req, res, next) => {
+    const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+    if (!token) return res.status(401).json({ error: 'Authentication required', code: 'AUTHENTICATION_REQUIRED' });
+
+    let decoded;
     try {
-      const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
-      if (!token) return res.status(401).json({ error: 'Authentication required' });
-      const decoded = jwt.verify(token, process.env.JWT_SECRET);
-      const sessionId=typeof decoded.session_id==='string'?decoded.session_id:null;
-      const userId = decoded.id ?? decoded.userId;
-      const numericUserId = Number(userId);
-      if (!Number.isSafeInteger(numericUserId) || numericUserId <= 0)
-        return res.status(401).json({ error: 'Invalid or expired session' });
+      decoded = jwt.verify(token, process.env.JWT_SECRET);
+    } catch {
+      return res.status(401).json({ error: 'Session is invalid or expired. Please sign in again.', code: 'SESSION_INVALID' });
+    }
+
+    const sessionId = typeof decoded.session_id === 'string' ? decoded.session_id : '';
+    const userId = decoded.id ?? decoded.userId;
+    const numericUserId = Number(userId);
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sessionId)
+      || !Number.isSafeInteger(numericUserId) || numericUserId <= 0) {
+      return res.status(401).json({ error: 'Session is invalid or expired. Please sign in again.', code: 'SESSION_INVALID' });
+    }
+
+    let user;
+    try {
       const { rows } = await pool.query(
         'SELECT id, username, first_name, last_name, full_name, role, team_group, student_id, status, must_change_password, avatar_url, theme_preference FROM users WHERE id = $1',
         [numericUserId]
       );
-      const user = rows[0];
-      if (!user || !isActiveStatus(user.status))
-        return res.status(401).json({ error: 'Account inactive or unavailable' });
-      if ((decoded.username && user.username !== decoded.username)
-        || (decoded.role && user.role !== decoded.role))
-        return res.status(401).json({ error: 'Invalid or expired session' });
-      if(sessionId){
-        const session=await pool.query(
-          'SELECT session_id FROM user_sessions WHERE session_id=$1::uuid AND user_id=$2 AND is_revoked=false',
-          [sessionId,numericUserId]
-        );
-        if(!session.rowCount)return res.status(401).json({ error:'Session has been revoked' });
-        await pool.query('UPDATE user_sessions SET last_active_at=CURRENT_TIMESTAMP WHERE session_id=$1::uuid',[sessionId]);
+      user = rows[0];
+      if (!user || !isActiveStatus(user.status)) {
+        return res.status(401).json({ error: 'Account inactive or unavailable', code: 'SESSION_REVOKED' });
       }
-      if (requiredRoles && !requiredRoles.includes(user.role)) return res.status(403).json({ error: 'Insufficient permissions' });
-      req.user = user;
-      req.sessionId=sessionId;
-      next();
-    } catch { res.status(401).json({ error: 'Invalid or expired session' }); }
+      if ((decoded.username && user.username !== decoded.username)
+        || (decoded.role && user.role !== decoded.role)) {
+        return res.status(401).json({ error: 'Session is invalid or expired. Please sign in again.', code: 'SESSION_INVALID' });
+      }
+
+      const { rows: activeSessions } = await pool.query(
+        `UPDATE user_sessions SET last_active_at=CURRENT_TIMESTAMP
+         WHERE session_id=$1::uuid AND user_id=$2 AND is_revoked=false
+         RETURNING session_id`,
+        [sessionId, numericUserId]
+      );
+      if (!activeSessions.length) {
+        return res.status(401).json({
+          error: 'You were logged out because your account signed in on another device/session.',
+          code: 'SESSION_REPLACED',
+        });
+      }
+    } catch (error) {
+      console.error('Authentication session check failed:', error);
+      return res.status(503).json({ error: 'Unable to verify your session. Please try again.' });
+    }
+
+    if (requiredRoles && !requiredRoles.includes(user.role)) return res.status(403).json({ error: 'Insufficient permissions' });
+    req.user = user;
+    req.sessionId = sessionId;
+    next();
   };
 }
 function sign(user, sessionId) {
@@ -285,9 +307,16 @@ app.post('/api/auth/login', loginLimiter, async (req, res) => {
   const sessionId=randomUUID();
   const userAgent=req.get('user-agent')||'';
   const ipAddress=(req.headers['x-forwarded-for']||req.ip||'').toString().split(',')[0].trim();
-  await pool.query(`INSERT INTO user_sessions(session_id,user_id,device_label,user_agent,ip_address)
-    VALUES($1,$2,$3,$4,$5)`,
-  [sessionId,user.id,deviceLabel(userAgent),userAgent,ipAddress||null]);
+  const sessionCreated=await withTransaction(async client=>{
+    const {rows:lockedUsers}=await client.query('SELECT status FROM users WHERE id=$1 FOR UPDATE',[user.id]);
+    if(!lockedUsers[0]||!isActiveStatus(lockedUsers[0].status))return false;
+    await client.query('UPDATE user_sessions SET is_revoked=true WHERE user_id=$1 AND is_revoked=false',[user.id]);
+    await client.query(`INSERT INTO user_sessions(session_id,user_id,device_label,user_agent,ip_address)
+      VALUES($1,$2,$3,$4,$5)`,
+    [sessionId,user.id,deviceLabel(userAgent),userAgent,ipAddress||null]);
+    return true;
+  });
+  if(!sessionCreated)return res.status(403).json({error:'Account inactive or unavailable'});
   res.json({ token: sign(user,sessionId), session_id:sessionId, user: { id:user.id, username:user.username, first_name:user.first_name, last_name:user.last_name, full_name:user.full_name, email:user.role==='admin'?user.email||null:undefined, role:user.role, team_group:user.team_group, student_id:user.student_id, must_change_password:user.must_change_password, avatar_url:user.avatar_url, theme_preference:user.theme_preference||'bright' } });
 });
 

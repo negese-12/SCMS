@@ -55,9 +55,15 @@ window.fetch = async (...args) => {
 
   if (response.status === 401) {
     const data = await response.clone().json().catch(() => ({}));
-
-    if (data.error === 'Session has been revoked') {
-      window.dispatchEvent(new Event('scms:session-revoked'));
+    const invalidSessionCodes=['SESSION_REPLACED','SESSION_REVOKED','SESSION_INVALID'];
+    const legacySessionErrors=['Session has been revoked','Invalid or expired session','Account inactive or unavailable'];
+    if (localStorage.getItem('scms_token')
+      && (invalidSessionCodes.includes(data.code)||legacySessionErrors.includes(data.error))) {
+      const code=data.code||(
+        data.error==='Session has been revoked'?'SESSION_REPLACED':
+          data.error==='Account inactive or unavailable'?'SESSION_REVOKED':'SESSION_INVALID'
+      );
+      window.dispatchEvent(new CustomEvent('scms:session-revoked',{detail:{code}}));
     }
   }
 
@@ -76,11 +82,11 @@ function PublicNav(){
 function SessionRevocationGuard(){
   const navigate=useNavigate();
   useEffect(()=>{
-    const handleRevocation=()=>{
+    const handleRevocation=event=>{
       localStorage.removeItem('scms_token');
       localStorage.removeItem('scms_user');
       localStorage.removeItem('scms_session_id');
-      navigate('/login',{replace:true,state:{sessionRevoked:true}});
+      navigate('/login',{replace:true,state:{sessionRevoked:true,sessionRevokedCode:event.detail?.code||'SESSION_REPLACED'}});
     };
     window.addEventListener('scms:session-revoked',handleRevocation);
     return ()=>window.removeEventListener('scms:session-revoked',handleRevocation);
@@ -132,6 +138,7 @@ function Login(){
   const [theme]=useState(()=>localStorage.getItem('scms_theme')||'bright');
   const location=useLocation();
   const sessionRevoked=location.state?.sessionRevoked;
+  const sessionRevokedCode=location.state?.sessionRevokedCode;
   const [showPassword,setShowPassword]=useState(false);
   const [loading,setLoading]=useState(false);
   const nav=useNavigate();
@@ -238,7 +245,7 @@ function Login(){
     finally{setLoading(false)}
   };
   return <><PublicNav/><main data-theme={theme} className={`relative flex min-h-[calc(100vh-76px)] items-center justify-center px-4 py-8 ${theme==='dark'?'bg-slate-950':'bg-[#f7f9fc]'}`}>
-    {sessionRevoked&&<div role="alert" className="fixed left-1/2 top-[92px] z-50 w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-center text-sm font-semibold text-amber-900 shadow-lg">{t('Your session was logged out from another device/browser. Please log in again.')}</div>}
+    {sessionRevoked&&<div role="alert" className="fixed left-1/2 top-[92px] z-50 w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-center text-sm font-semibold text-amber-900 shadow-lg">{t(sessionRevokedCode==='SESSION_REPLACED'?'You were logged out because your account signed in on another device/session.':'Your session is invalid or inactive. Please log in again.')}</div>}
     {!resetOpen&&<form onSubmit={submit} className="mx-auto w-full max-w-md rounded-2xl border border-[#dce4ef] bg-white p-8 shadow-xl">
       <div className="flex flex-col items-center text-center">
         <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-full bg-[#dce4f4]">

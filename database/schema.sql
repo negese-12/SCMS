@@ -33,6 +33,19 @@ CREATE TABLE IF NOT EXISTS user_sessions (
   last_active_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   is_revoked BOOLEAN DEFAULT FALSE
 );
+WITH ranked_sessions AS (
+  SELECT session_id,
+    ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY created_at DESC, session_id DESC) AS session_rank
+  FROM user_sessions
+  WHERE is_revoked=FALSE
+)
+UPDATE user_sessions
+SET is_revoked=TRUE
+FROM ranked_sessions
+WHERE user_sessions.session_id=ranked_sessions.session_id
+  AND ranked_sessions.session_rank>1;
+CREATE UNIQUE INDEX IF NOT EXISTS user_sessions_single_active_per_user
+  ON user_sessions(user_id) WHERE is_revoked=FALSE;
 CREATE TABLE IF NOT EXISTS admin_password_reset_otps (
   user_id INT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   otp_hash TEXT NULL,
