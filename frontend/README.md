@@ -1,5 +1,13 @@
 # React + Vite
 
+## Production API configuration
+
+The Render frontend is a static site and must be built with `VITE_API_URL` set to the
+backend service's base URL (for example, `https://your-backend.onrender.com`, without
+an `/api` suffix). Set it in the frontend service's environment settings and trigger
+a new deploy so Vite includes the value in the generated assets. Local development
+uses the Vite proxy configured in `vite.config.js`.
+
 This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
 
 Currently, two official plugins are available:

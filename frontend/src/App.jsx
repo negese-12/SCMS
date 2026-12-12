@@ -13,19 +13,25 @@ import AboutPage from './AboutPage.jsx';
 import ContactPage from './ContactPage.jsx';
 import UniversityLogo from './UniversityLogo.jsx';
 
+// Set this at build time for the Render static site; local development uses the Vite proxy.
+const API_BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+
 const api=async(path,options={})=>{
+  if(import.meta.env.PROD&&!API_BASE_URL)
+    throw new Error('The production API URL is not configured. Set VITE_API_URL to the backend service URL in the frontend deployment settings, then rebuild.');
   const token=localStorage.getItem('scms_token');
   const headers={...(options.headers||{})};
   if(token)headers.Authorization=`Bearer ${token}`;
   if(!(options.body instanceof FormData))headers['Content-Type']='application/json';
-  const r=await fetch(path,{...options,headers});const d=await r.json().catch(()=>({}));
-  if(!r.ok)throw new Error(d.error||'Request failed');return d;
+  const r=await fetch(path,{...options,headers});
+  if(!r.headers.get('content-type')?.includes('application/json'))
+    throw new Error(`The API returned a non-JSON response (${r.status}). Check that VITE_API_URL points to the backend service.`);
+  const d=await r.json();
+  if(!r.ok)throw new Error(d.error||`Request failed (${r.status})`);
+  return d;
 };
 const getUser=()=>{try{return JSON.parse(localStorage.getItem('scms_user'))}catch{return null}};
 const Logo=()=> <UniversityLogo className="h-20 w-20"/>;
-
-// Use the Render backend in production and the Vite proxy/local API in development.
-const API_BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\\/+$/ '', '');
 
 const browserFetch = window.fetch.bind(window);
 
@@ -84,7 +90,8 @@ const Public=({children,withFooter=false})=><><PublicNav/><main>{children}</main
 
 function Home(){
   const [o,setO]=useState({});const [slide,setSlide]=useState(0);
-  useEffect(()=>{api('/api/public/overview').then(setO).catch(()=>{})},[]);
+  const [overviewError,setOverviewError]=useState('');
+  useEffect(()=>{api('/api/public/overview').then(setO).catch(error=>setOverviewError(error.message))},[]);
   useEffect(()=>{const t=setInterval(()=>setSlide(s=>(s+1)%3),5000);return()=>clearInterval(t)},[]);
   const slides=[
     'Student Cafeteria Management System',
@@ -95,7 +102,7 @@ function Home(){
     'Serving Tulu Awuliya, Gimba & Mekane Selam',
   ];
   return <Public withFooter><div className="relative h-[420px] overflow-hidden bg-[linear-gradient(120deg,#092f50,#0b7ec8)] text-white"><div className="absolute inset-0 opacity-25" style={{background:'radial-gradient(circle at 75% 30%,#facc15 0,transparent 25%),linear-gradient(135deg,#15354a,#0b7ec8)'}}/><div className="relative mx-auto flex h-full max-w-6xl items-center px-6"><div><div className="mb-3 text-sm font-bold tracking-widest text-[#facc15]">MEKDELA AMBA UNIVERSITY</div><h1 className="max-w-3xl text-4xl font-black leading-tight md:text-6xl">{slides[slide]}</h1><NavLink to="/login" className="mt-7 inline-block rounded-full bg-[#facc15] px-6 py-3 font-bold no-underline text-[#172033]">Open Cafeteria Portal</NavLink></div></div></div>
-  <section className="mx-auto max-w-6xl px-6 py-12"><div className="mb-6 text-sm font-bold tracking-widest text-[#0b7ec8]">AT A GLANCE / SCMS QUICK OVERVIEW</div><div className="grid grid-cols-2 gap-4 lg:grid-cols-4">{[['Students',o.students],['Cafe Students',o.cafe],['Meals Today',o.mealsToday],['Active Users',o.activeUsers]].map((x,i)=><div key={x[0]} className="rounded-xl p-6 text-white" style={{background:i%2?'#F59E0B':'#3B28A8'}}><div className="text-3xl font-black">{x[1]??'—'}</div><div className="mt-2 text-sm opacity-90">{x[0]}</div></div>)}</div></section>
+  <section className="mx-auto max-w-6xl px-6 py-12"><div className="mb-6 text-sm font-bold tracking-widest text-[#0b7ec8]">AT A GLANCE / SCMS QUICK OVERVIEW</div>{overviewError&&<p role="alert" className="mb-4 text-sm font-semibold text-red-600">{overviewError}</p>}<div className="grid grid-cols-2 gap-4 lg:grid-cols-4">{[['Students',o.students],['Cafe Students',o.cafe],['Meals Today',o.mealsToday],['Active Users',o.activeUsers]].map((x,i)=><div key={x[0]} className="rounded-xl p-6 text-white" style={{background:i%2?'#F59E0B':'#3B28A8'}}><div className="text-3xl font-black">{x[1]??'—'}</div><div className="mt-2 text-sm opacity-90">{x[0]}</div></div>)}</div></section>
   <section className="bg-white py-12"><div className="mx-auto max-w-6xl px-6"><div className="mb-6 text-sm font-bold tracking-widest text-[#f59e0b]">BUILT FOR CAMPUS LIFE / SCMS PLATFORM MODULES</div><div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">{[['01','Student One-Card','Fast, secure QR meal verification'],['02','Cafeteria Operations','Menus, workers, waste and feedback'],['03','Store & Assets','Inventory and replacement workflows'],['04','Reports & Oversight','Clear operational decisions']].map(c=><div className="card p-5" key={c[0]}><div className="text-3xl font-black text-[#0b7ec8]">{c[0]}</div><h3 className="mt-4">{c[1]}</h3><p className="text-sm text-slate-600">{c[2]}</p><NavLink to="/login" className="mt-4 inline-block text-sm font-bold no-underline text-[#0b7ec8]">Explore module →</NavLink></div>)}</div></div></section></Public>
 }
 function About(){return <Public withFooter><AboutPage/></Public>}
@@ -120,6 +127,8 @@ function Login(){
     setLoading(true);
     try{
       const d=await api('/api/auth/login',{method:'POST',body:JSON.stringify({username:u,password:p})});
+      if(!d?.token||!d.user||typeof d.user.role!=='string')
+        throw new Error('The login API response is incomplete. Check that VITE_API_URL points to the backend service.');
       localStorage.setItem('scms_token',d.token);
       localStorage.setItem('scms_session_id',d.session_id||'');
       localStorage.setItem('scms_user',JSON.stringify(d.user));
