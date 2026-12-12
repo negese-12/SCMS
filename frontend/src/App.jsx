@@ -333,7 +333,7 @@ function PasswordField({id,label,value,onChange,visible,onToggle,autoComplete}){
   <label htmlFor={id} className="mb-1 block text-sm font-semibold">{t(label)}</label>
   <div className="relative">
    <input id={id} type={visible?'text':'password'} required minLength={id==='current-password'?undefined:'8'} autoComplete={autoComplete} className="field pr-12" value={value} onChange={onChange}/>
-   <button type="button" onClick={onToggle} aria-label={visible?'Hide password':'Show password'} title={visible?'Hide password':'Show password'} className="absolute inset-y-0 right-0 flex w-12 items-center justify-center text-slate-500 hover:text-[#0b7ec8]">
+   <button type="button" onClick={onToggle} aria-label={t(visible?'Hide password':'Show password')} title={t(visible?'Hide password':'Show password')} className="absolute inset-y-0 right-0 flex w-12 items-center justify-center text-slate-500 hover:text-[#0b7ec8]">
     {visible?<svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.7 10.7a3 3 0 0 0 4.2 4.2"/><path d="M9.8 5.2A10.8 10.8 0 0 1 12 5c5.5 0 9 7 9 7a15.7 15.7 0 0 1-2.1 3.2M6.6 6.6C4 8.2 3 12 3 12s3.5 7 9 7a9.8 9.8 0 0 0 4.1-.9"/></svg>:<svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M3 12s3.5-7 9-7 9 7 9 7-3.5 7-9 7-9-7-9-7Z"/><circle cx="12" cy="12" r="3"/></svg>}
    </button>
   </div>
@@ -344,40 +344,50 @@ function ChangePassword(){
  const {t}=useLanguage();
  const [current,setCurrent]=useState(''),[p,setP]=useState(''),[confirm,setConfirm]=useState(''),[e,setE]=useState(''),[success,setSuccess]=useState(''),[loading,setLoading]=useState(false);
  const [showCurrent,setShowCurrent]=useState(false),[showNew,setShowNew]=useState(false),[showConfirm,setShowConfirm]=useState(false);
+ const [theme]=useState(()=>localStorage.getItem('scms_theme')||'bright');
  const nav=useNavigate(),location=useLocation();
  const dashboardRoutes={admin:'/admin',dean:'/dean',manager:'/manager',team_leader:'/leader',server:'/checker',checker:'/checker',store_property:'/store',student:'/student'};
  const submit=async event=>{
   event.preventDefault();setE('');setSuccess('');
-  if(!current){setE('Current password is required.');return;}
-  if(p.length<8){setE('New password must be at least 8 characters.');return;}
-  if(p==='12345678'){setE('New password cannot remain 12345678.');return;}
-  if(p!==confirm){setE('New password and confirm password must match.');return;}
+  if(!current){setE(t('Current password is required.'));return;}
+  if(p.length<8){setE(t('New password must be at least 8 characters.'));return;}
+  if(p==='12345678'){setE(t('New password cannot remain 12345678.'));return;}
+  if(p!==confirm){setE(t('New password and confirm password must match.'));return;}
   setLoading(true);
   try{
    const d=await api('/api/auth/change-password',{method:'POST',body:JSON.stringify({current_password:current,password:p})});
    localStorage.setItem('scms_token',d.token);
     localStorage.setItem('scms_session_id',d.session_id||'');
    const u=getUser();u.must_change_password=false;localStorage.setItem('scms_user',JSON.stringify(u));
-   setSuccess('Password changed successfully.');
+   setSuccess(t('Password changed successfully.'));
    window.setTimeout(()=>nav(dashboardRoutes[u.role]||'/login'),700);
-  }catch(error){setE(error.message);}
+  }catch(error){setE(t(error.message));}
   finally{setLoading(false);}
  };
  const goBack=()=>{
   const fallback=dashboardRoutes[getUser()?.role]||'/login';
   if(location.key==='default')nav(fallback,{replace:true});else nav(-1);
  };
- return <><PublicNav/><main className="flex min-h-[calc(100vh-76px)] items-center justify-center bg-slate-100 px-4 py-8">
-  <form onSubmit={submit} className="card w-full max-w-md p-8">
-   <button type="button" onClick={goBack} className="mb-4 inline-flex items-center gap-2 text-sm font-semibold text-[#0b7ec8] hover:underline">&lt;- Back</button>
-   <h1 className="text-2xl font-black">{t('Change Your Password')}</h1>
-   <p className="my-3 text-sm text-slate-600">{t('Minimum 8 characters; cannot remain 12345678.')}</p>
-   <PasswordField id="current-password" label="Current Password" value={current} onChange={event=>setCurrent(event.target.value)} visible={showCurrent} onToggle={()=>setShowCurrent(value=>!value)} autoComplete="current-password"/>
-   <PasswordField id="new-password" label="New Password" value={p} onChange={event=>setP(event.target.value)} visible={showNew} onToggle={()=>setShowNew(value=>!value)} autoComplete="new-password"/>
-   <PasswordField id="confirm-password" label="Confirm New Password" value={confirm} onChange={event=>setConfirm(event.target.value)} visible={showConfirm} onToggle={()=>setShowConfirm(value=>!value)} autoComplete="new-password"/>
-   {e&&<p className="mt-3 text-sm font-semibold text-red-600" role="alert">{e}</p>}
-   {success&&<p className="mt-3 text-sm font-semibold text-green-700" role="status">{success}</p>}
-   <button className="btn btn-primary mt-4 w-full" disabled={loading}>{t(loading?'Updating...':'Set New Password')}</button>
+ return <><PublicNav/><main data-theme={theme} className={`flex min-h-[calc(100vh-76px)] items-center justify-center px-4 py-8 ${theme==='dark'?'bg-slate-950':'bg-[#f7f9fc]'}`}>
+  <form onSubmit={submit} className="mx-auto w-full max-w-md rounded-2xl border border-[#dce4ef] bg-white p-8 shadow-xl">
+   <div className="flex flex-col items-center text-center">
+    <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-full bg-[#dce4f4]">
+     <UniversityLogo className="h-full w-full"/>
+    </div>
+    <h1 className={`mt-4 text-2xl font-extrabold tracking-tight ${theme==='dark'?'text-slate-100':'text-[#252363]'}`}>{t('Change Your Password')}</h1>
+    <p className={`mt-1 text-sm ${theme==='dark'?'text-slate-300':'text-[#68758d]'}`}>{t('Minimum 8 characters; cannot remain 12345678.')}</p>
+   </div>
+   <div className="mt-8">
+    <PasswordField id="current-password" label="Current Password" value={current} onChange={event=>setCurrent(event.target.value)} visible={showCurrent} onToggle={()=>setShowCurrent(value=>!value)} autoComplete="current-password"/>
+    <PasswordField id="new-password" label="New Password" value={p} onChange={event=>setP(event.target.value)} visible={showNew} onToggle={()=>setShowNew(value=>!value)} autoComplete="new-password"/>
+    <PasswordField id="confirm-password" label="Confirm New Password" value={confirm} onChange={event=>setConfirm(event.target.value)} visible={showConfirm} onToggle={()=>setShowConfirm(value=>!value)} autoComplete="new-password"/>
+   </div>
+   {e&&<p className={`mt-3 text-sm font-semibold ${theme==='dark'?'text-red-300':'text-red-600'}`} role="alert">{e}</p>}
+   {success&&<p className={`mt-3 text-sm font-semibold ${theme==='dark'?'text-green-300':'text-green-700'}`} role="status">{success}</p>}
+   <button className="mt-4 w-full rounded-xl bg-[#29266d] py-3 font-semibold text-white shadow-lg shadow-[#29266d]/15 transition hover:bg-[#211e5b] disabled:cursor-wait disabled:opacity-70" disabled={loading}>{t(loading?'Updating...':'Set New Password')}</button>
+   <div className="mt-4 text-center">
+    <button type="button" onClick={goBack} className={`text-sm font-semibold hover:underline ${theme==='dark'?'text-sky-300':'text-[#0b7ec8]'}`}>&lt;- {t('Back')}</button>
+   </div>
   </form>
  </main></>;
 }
