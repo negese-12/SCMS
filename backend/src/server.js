@@ -5,11 +5,12 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import multer from 'multer';
 import csv from 'csv-parser';
+import nodemailer from 'nodemailer';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import rateLimit from 'express-rate-limit';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { pool } from './db.js';
 import { initDb } from './initDb.js';
 
@@ -26,8 +27,38 @@ if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
   process.exit(1);
 }
 const loginLimiter = rateLimit({ windowMs: 5 * 60 * 1000, max: 50, skipSuccessfulRequests: true });
+const resetRequestLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many OTP requests. Try again later.' },
+});
+const resetUsernameLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many password reset attempts. Try again later.' },
+});
+const resetVerifyLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many OTP verification attempts. Try again later.' },
+});
+const resetCompleteLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many password reset attempts. Try again later.' },
+});
 const upload = multer({ dest: uploadsDir, limits: { fileSize: 5 * 1024 * 1024 } });
 const isActiveStatus = status => typeof status === 'string' && status.trim().toLowerCase() === 'active';
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const adminResetContactMessage = 'Please contact your System Administrator to reset your password.';
 const workerRoleTeams={head_cooker:'cooker',cooker:'cooker',bread_maker:'bread_maker',azegaj:'azegaj',server:'server'};
 const defaultWorkerRoleByTeam={cooker:'cooker',bread_maker:'bread_maker',azegaj:'azegaj',server:'server'};
 const validWorkerRoles=['head_cooker','cooker','bread_maker','azegaj','server','cleaner','asset_guard'];
@@ -126,6 +157,43 @@ function httpError(status, message) {
   error.status = status;
   return error;
 }
+function getSmtpConfig() {
+  const host = process.env.SMTP_HOST?.trim() || 'smtp.gmail.com';
+  const port = Number(process.env.SMTP_PORT) || 587;
+  const user = process.env.SMTP_USER?.trim();
+  const pass = process.env.SMTP_PASS?.trim();
+  const from = process.env.SMTP_FROM?.trim() || user;
+
+  if (!user || !pass) return null;
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error('SMTP_PORT must be a valid port number.');
+  }
+
+  return {
+    host,
+    port,
+    secure: false,
+    from,
+    auth: { user, pass },
+  };
+}
+async function sendAdminOtpEmail(email, otp, smtp) {
+  const transporter = nodemailer.createTransport({
+    host: smtp.host,
+    port: smtp.port,
+    secure: smtp.secure,
+    auth: smtp.auth,
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: 15000,
+  });
+  await transporter.sendMail({
+    from: smtp.from,
+    to: email,
+    subject: 'SCMS administrator password reset code',
+    text: `Your SCMS administrator password reset code is ${otp}. It expires in 10 minutes.`,
+  });
+}
 async function ensureActiveAdminRemains(req, res, id, nextRole, nextStatus) {
   const { rows } = await pool.query(
     'SELECT role,status FROM users WHERE id=$1::int',
@@ -220,7 +288,174 @@ app.post('/api/auth/login', loginLimiter, async (req, res) => {
   await pool.query(`INSERT INTO user_sessions(session_id,user_id,device_label,user_agent,ip_address)
     VALUES($1,$2,$3,$4,$5)`,
   [sessionId,user.id,deviceLabel(userAgent),userAgent,ipAddress||null]);
-  res.json({ token: sign(user,sessionId), session_id:sessionId, user: { id:user.id, username:user.username, first_name:user.first_name, last_name:user.last_name, full_name:user.full_name, role:user.role, team_group:user.team_group, student_id:user.student_id, must_change_password:user.must_change_password, avatar_url:user.avatar_url, theme_preference:user.theme_preference||'bright' } });
+  res.json({ token: sign(user,sessionId), session_id:sessionId, user: { id:user.id, username:user.username, first_name:user.first_name, last_name:user.last_name, full_name:user.full_name, email:user.role==='admin'?user.email||null:undefined, role:user.role, team_group:user.team_group, student_id:user.student_id, must_change_password:user.must_change_password, avatar_url:user.avatar_url, theme_preference:user.theme_preference||'bright' } });
+});
+
+app.post('/api/auth/admin-password-reset/check-username', resetUsernameLimiter, async (req, res) => {
+  const username = typeof req.body?.username === 'string' ? req.body.username.trim().toLowerCase() : '';
+  if (!username || username.length > 100) return res.status(400).json({ error: 'Enter your username.' });
+
+  const { rows } = await pool.query(
+    `SELECT id FROM users
+     WHERE LOWER(BTRIM(username))=$1 AND role='admin' AND LOWER(BTRIM(status))='active'
+     LIMIT 1`,
+    [username]
+  );
+  if (!rows[0]) return res.status(404).json({ error: adminResetContactMessage });
+  res.json({ message: 'Administrator username verified.' });
+});
+
+app.post('/api/auth/admin-password-reset/request', resetRequestLimiter, async (req, res) => {
+  const username = typeof req.body?.username === 'string' ? req.body.username.trim().toLowerCase() : '';
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  if (!username || username.length > 100) return res.status(400).json({ error: 'Enter your username.' });
+  if (!emailPattern.test(email)) return res.status(400).json({ error: 'Enter a valid admin email address.' });
+
+  const { rows } = await pool.query(
+    `SELECT id, email FROM users
+     WHERE LOWER(BTRIM(username))=$1 AND LOWER(BTRIM(email))=$2
+       AND role='admin' AND LOWER(BTRIM(status))='active'
+     LIMIT 1`,
+    [username, email]
+  );
+  const admin = rows[0];
+  if (!admin) {
+    return res.status(404).json({ error: 'The email address does not match the active System Administrator username.' });
+  }
+  const recipientEmail=admin.email.trim();
+
+  let smtp;
+  try {
+    smtp = getSmtpConfig();
+  } catch (error) {
+    console.error('Invalid SMTP configuration:', error);
+    return res.status(503).json({ error: 'Email delivery is not configured correctly. Contact the System Administrator.' });
+  }
+  if (!smtp) {
+    console.warn('[admin password reset] SMTP_USER and/or SMTP_PASS are missing; SMTP delivery is unavailable.');
+  }
+  if (process.env.NODE_ENV === 'production' && !smtp) {
+    return res.status(503).json({ error: 'Email delivery is not configured. Contact the System Administrator.' });
+  }
+
+  const otp = String(randomInt(100000, 1000000));
+  const otpHash = await bcrypt.hash(otp, 10);
+  await pool.query(
+    `INSERT INTO admin_password_reset_otps(user_id,otp_hash,reset_token_hash,attempt_count,verified_at,expires_at,created_at)
+     VALUES($1,$2,NULL,0,NULL,CURRENT_TIMESTAMP+INTERVAL '10 minutes',CURRENT_TIMESTAMP)
+     ON CONFLICT(user_id) DO UPDATE SET
+       otp_hash=EXCLUDED.otp_hash,reset_token_hash=NULL,attempt_count=0,verified_at=NULL,
+       expires_at=EXCLUDED.expires_at,created_at=CURRENT_TIMESTAMP`,
+    [admin.id, otpHash]
+  );
+
+  if (!smtp) {
+    console.info(`[admin password reset] Development OTP for ${recipientEmail}: ${otp} (expires in 10 minutes)`);
+    return res.json({ message: 'SMTP credentials are missing. The development OTP was printed in the server console.' });
+  }
+
+  try {
+    await sendAdminOtpEmail(recipientEmail, otp, smtp);
+  } catch (error) {
+    await pool.query(
+      'DELETE FROM admin_password_reset_otps WHERE user_id=$1 AND otp_hash=$2',
+      [admin.id, otpHash]
+    );
+    console.error('Admin OTP email delivery failed:', error);
+    return res.status(502).json({ error: 'Could not send the OTP email. Check SMTP settings and try again.' });
+  }
+
+  res.json({ message: 'A 6-digit OTP was sent to the active administrator email. It expires in 10 minutes.' });
+});
+
+app.post('/api/auth/admin-password-reset/verify', resetVerifyLimiter, async (req, res) => {
+  const username = typeof req.body?.username === 'string' ? req.body.username.trim().toLowerCase() : '';
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const otp = typeof req.body?.otp === 'string' ? req.body.otp.trim() : '';
+  if (!username || username.length > 100 || !emailPattern.test(email) || !/^\d{6}$/.test(otp)) {
+    return res.status(400).json({ error: 'Enter the admin username, email and a valid 6-digit OTP.' });
+  }
+
+  const result = await withTransaction(async client => {
+    const { rows } = await client.query(
+      `SELECT u.id, otp_state.otp_hash, otp_state.attempt_count
+       FROM users u
+       JOIN admin_password_reset_otps otp_state ON otp_state.user_id=u.id
+       WHERE LOWER(BTRIM(u.username))=$1 AND LOWER(BTRIM(u.email))=$2
+         AND u.role='admin' AND LOWER(BTRIM(u.status))='active'
+         AND otp_state.otp_hash IS NOT NULL AND otp_state.expires_at>CURRENT_TIMESTAMP
+       FOR UPDATE OF otp_state`,
+      [username, email]
+    );
+    const challenge = rows[0];
+    if (!challenge) return { status: 400, error: 'The OTP is invalid or expired. Request a new code.' };
+    if (challenge.attempt_count >= 5) {
+      return { status: 429, error: 'Too many incorrect OTP attempts. Request a new code.' };
+    }
+
+    if (!(await bcrypt.compare(otp, challenge.otp_hash))) {
+      await client.query(
+        'UPDATE admin_password_reset_otps SET attempt_count=attempt_count+1 WHERE user_id=$1',
+        [challenge.id]
+      );
+      return { status: 400, error: 'Incorrect OTP. Check the code and try again.' };
+    }
+
+    const resetToken = randomBytes(32).toString('hex');
+    const resetTokenHash = createHash('sha256').update(resetToken).digest('hex');
+    await client.query(
+      `UPDATE admin_password_reset_otps
+       SET otp_hash=NULL,reset_token_hash=$1,verified_at=CURRENT_TIMESTAMP,
+           expires_at=CURRENT_TIMESTAMP+INTERVAL '10 minutes'
+       WHERE user_id=$2`,
+      [resetTokenHash, challenge.id]
+    );
+    return { resetToken };
+  });
+
+  if (result.error) return res.status(result.status).json({ error: result.error });
+  res.json({ resetToken: result.resetToken });
+});
+
+app.post('/api/auth/admin-password-reset/complete', resetCompleteLimiter, async (req, res) => {
+  const resetToken = typeof req.body?.resetToken === 'string' ? req.body.resetToken : '';
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  if (!/^[a-f0-9]{64}$/i.test(resetToken)) return res.status(400).json({ error: 'Verify the OTP before resetting the password.' });
+  if (password.length < 8 || password.length > 128) {
+    return res.status(400).json({ error: 'Password must be between 8 and 128 characters.' });
+  }
+  if (password === '12345678') return res.status(400).json({ error: 'Password cannot remain 12345678.' });
+
+  const resetTokenHash = createHash('sha256').update(resetToken).digest('hex');
+  const changed = await withTransaction(async client => {
+    const { rows } = await client.query(
+      `SELECT u.id
+       FROM users u
+       JOIN admin_password_reset_otps otp_state ON otp_state.user_id=u.id
+       WHERE otp_state.reset_token_hash=$1 AND otp_state.verified_at IS NOT NULL
+         AND otp_state.expires_at>CURRENT_TIMESTAMP
+         AND u.role='admin' AND LOWER(BTRIM(u.status))='active'
+       FOR UPDATE OF u,otp_state`,
+      [resetTokenHash]
+    );
+    const admin = rows[0];
+    if (!admin) return false;
+
+    const passwordHash = await bcrypt.hash(password, 10);
+    await client.query(
+      'UPDATE users SET password_hash=$1,must_change_password=false WHERE id=$2',
+      [passwordHash, admin.id]
+    );
+    await client.query(
+      'UPDATE user_sessions SET is_revoked=true WHERE user_id=$1 AND is_revoked=false',
+      [admin.id]
+    );
+    await client.query('DELETE FROM admin_password_reset_otps WHERE user_id=$1', [admin.id]);
+    return true;
+  });
+
+  if (!changed) return res.status(400).json({ error: 'The reset session is invalid or expired. Request a new OTP.' });
+  res.json({ message: 'Admin password reset successfully. You can now sign in.' });
 });
 
 app.post('/api/auth/change-password', auth(), async (req, res) => {
@@ -267,23 +502,61 @@ app.put('/api/auth/preferences',auth(),async(req,res)=>{
   [theme,req.user.id]);
   res.json({user:rows[0]});
 });
+app.get('/api/auth/profile', auth(), async (req,res)=>{
+  const {rows}=await pool.query(`SELECT id,username,first_name,last_name,full_name,email,role,team_group,
+    student_id,status,must_change_password,avatar_url FROM users WHERE id=$1`,[req.user.id]);
+  const profile=rows[0];
+  if(!profile)return res.status(404).json({error:'User not found'});
+  if(profile.role!=='admin')delete profile.email;
+  res.json({user:profile});
+});
+
 app.put('/api/auth/profile', auth(), upload.single('photo'), async (req,res)=>{
   if(req.file&&!req.file.mimetype.startsWith('image/')){
     await fs.promises.unlink(req.file.path);
     return res.status(400).json({error:'Profile photo must be an image'});
+  }
+  const hasEmail=req.body?.email!==undefined;
+  if(hasEmail&&req.user.role!=='admin'){
+    if(req.file)await fs.promises.unlink(req.file.path);
+    return res.status(403).json({error:'Only System Administrators can update an email address'});
+  }
+  if(hasEmail&&typeof req.body.email!=='string'){
+    if(req.file)await fs.promises.unlink(req.file.path);
+    return res.status(400).json({error:'Email must be a string'});
+  }
+  const email=typeof req.body?.email==='string'&&req.body.email.trim()?req.body.email.trim().toLowerCase():null;
+  if(hasEmail&&req.user.role==='admin'&&!email){
+    if(req.file)await fs.promises.unlink(req.file.path);
+    return res.status(400).json({error:'An email address is required for administrator accounts'});
+  }
+  if(email&&!emailPattern.test(email)){
+    if(req.file)await fs.promises.unlink(req.file.path);
+    return res.status(400).json({error:'Enter a valid email address'});
   }
   const hasName=req.body?.first_name!==undefined||req.body?.last_name!==undefined||req.body?.full_name!==undefined;
   const nameParts=hasName?getNameParts(req.body):null;
   const fullName=nameParts?fullNameFromParts(nameParts):null;
   const avatarUrl=typeof req.body?.avatar_url==='string'&&req.body.avatar_url.trim()?req.body.avatar_url.trim():null;
   if(hasName&&!nameParts)return res.status(400).json({error:'First and last name are required'});
-  if(!nameParts&&!avatarUrl&&!req.file)return res.status(400).json({error:'Provide a name or profile photo'});
+  if(!nameParts&&!avatarUrl&&!req.file&&!hasEmail)return res.status(400).json({error:'Provide a name, email or profile photo'});
   const nextAvatar=req.file?'/uploads/'+req.file.filename:avatarUrl;
-  const {rows}=await pool.query(`UPDATE users SET first_name=COALESCE($1,first_name),last_name=COALESCE($2,last_name),
-    full_name=COALESCE($3,full_name),avatar_url=COALESCE($4,avatar_url)
-    WHERE id=$5 RETURNING id,username,first_name,last_name,full_name,role,team_group,student_id,status,must_change_password,avatar_url`,
-  [nameParts?.first_name||null,nameParts?.last_name||null,fullName,nextAvatar,req.user.id]);
-  res.json({user:rows[0]});
+  let rows;
+  try{
+    ({rows}=await pool.query(`UPDATE users SET first_name=COALESCE($1,first_name),last_name=COALESCE($2,last_name),
+      full_name=COALESCE($3,full_name),avatar_url=COALESCE($4,avatar_url),
+      email=CASE WHEN $6::boolean THEN $7 ELSE email END
+      WHERE id=$5 RETURNING id,username,first_name,last_name,full_name,email,role,team_group,student_id,status,must_change_password,avatar_url`,
+    [nameParts?.first_name||null,nameParts?.last_name||null,fullName,nextAvatar,req.user.id,hasEmail,email]));
+  }catch(error){
+    if(req.file)await fs.promises.unlink(req.file.path);
+    if(error.code==='23505'&&error.constraint==='users_email_unique')return res.status(409).json({error:'Email already exists'});
+    throw error;
+  }
+  if(hasEmail)await pool.query('DELETE FROM admin_password_reset_otps WHERE user_id=$1',[req.user.id]);
+  const updatedUser=rows[0];
+  if(updatedUser.role!=='admin')delete updatedUser.email;
+  res.json({user:updatedUser});
 });
 
 app.get('/api/public/overview', async (_req, res) => {
@@ -316,7 +589,7 @@ app.post('/api/public/contact', async (req, res) => {
 
 // Admin users and account management
 app.get(['/api/admin/users','/api/users'], auth(['admin']), async (_req,res) => {
-  const {rows}=await pool.query('SELECT id,username,first_name,last_name,full_name,role,team_group,student_id,status,must_change_password,created_at FROM users ORDER BY id');
+  const {rows}=await pool.query('SELECT id,username,first_name,last_name,full_name,email,role,team_group,student_id,status,must_change_password,created_at FROM users ORDER BY id');
   res.json(rows);
 });
 app.patch('/api/users/:id/status', auth(['admin']), async (req,res) => {
@@ -325,42 +598,73 @@ app.patch('/api/users/:id/status', auth(['admin']), async (req,res) => {
   if(!await preventAdminSelfDeactivation(req,res,req.params.id,status))return;
   if(!await ensureActiveAdminRemains(req,res,req.params.id,undefined,status))return;
   const {rows}=await pool.query(
-    'UPDATE users SET status=$1::text WHERE id=$2::int RETURNING id,username,first_name,last_name,full_name,role,team_group,student_id,status,must_change_password,created_at',
+    'UPDATE users SET status=$1::text WHERE id=$2::int RETURNING id,username,first_name,last_name,full_name,email,role,team_group,student_id,status,must_change_password,created_at',
     [status,req.params.id]
   );
   res.json(rows[0]);
 });
 app.post('/api/admin/users', auth(['admin']), async (req,res) => {
   const {username,role,team_group,student_id}=req.body;
+  const email=typeof req.body?.email==='string'&&req.body.email.trim()?req.body.email.trim().toLowerCase():null;
   const nameParts=getNameParts(req.body);
   if (typeof username!=='string'||!username.trim()||!nameParts||!role)
     return res.status(400).json({error:'Username, first name, last name and role are required'});
+  if(!['admin','dean','manager','store_property','team_leader','server','checker','student'].includes(role))
+    return res.status(400).json({error:'Invalid role'});
+  if(email&&!emailPattern.test(email))return res.status(400).json({error:'Enter a valid email address'});
+  if(role==='admin'&&!email)return res.status(400).json({error:'An email address is required for administrator accounts'});
   if (role === 'team_leader' && !['cooker','server','bread_maker','azegaj'].includes(team_group))
     return res.status(400).json({error:'A valid team group is required for team leaders'});
   try {
     const hash=await bcrypt.hash('12345678',10);
     const fullName=fullNameFromParts(nameParts);
-    const {rows}=await pool.query(`INSERT INTO users(username,first_name,last_name,full_name,password_hash,role,team_group,student_id,must_change_password)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,true) RETURNING id,username,first_name,last_name,full_name,role,team_group,student_id,status,must_change_password`,
-      [username.trim(),nameParts.first_name,nameParts.last_name,fullName,hash,role,team_group||null,student_id||null]);
+    const {rows}=await pool.query(`INSERT INTO users(username,first_name,last_name,full_name,email,password_hash,role,team_group,student_id,must_change_password)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,true) RETURNING id,username,first_name,last_name,full_name,email,role,team_group,student_id,status,must_change_password`,
+      [username.trim(),nameParts.first_name,nameParts.last_name,fullName,email,hash,role,team_group||null,student_id||null]);
     res.status(201).json(rows[0]);
-  } catch(e) { if(e.code==='23505') return res.status(409).json({error:'Username already exists'}); throw e; }
+  } catch(e) {
+    if(e.code==='23505')return res.status(409).json({error:e.constraint==='users_email_unique'?'Email already exists':'Username already exists'});
+    throw e;
+  }
 });
 app.patch('/api/admin/users/:id', auth(['admin']), async (req,res) => {
   const {role,team_group,status}=req.body;
+  if(req.body?.email!==undefined&&req.body.email!==null&&typeof req.body.email!=='string')return res.status(400).json({error:'Email must be a string'});
+  const hasEmail=req.body?.email!==undefined;
+  const email=typeof req.body?.email==='string'&&req.body.email.trim()?req.body.email.trim().toLowerCase():null;
+  if(hasEmail&&email&&!emailPattern.test(email))return res.status(400).json({error:'Enter a valid email address'});
   const hasName=req.body?.first_name!==undefined||req.body?.last_name!==undefined||req.body?.full_name!==undefined;
   const nameParts=hasName?getNameParts(req.body):null;
   if(hasName&&!nameParts)return res.status(400).json({error:'First and last name are required'});
+  if(hasEmail||role==='admin'){
+    const current=await pool.query('SELECT email,role FROM users WHERE id=$1::int',[req.params.id]);
+    if(!current.rows[0])return res.status(404).json({error:'User not found'});
+    const nextRole=role||current.rows[0].role;
+    const nextEmail=hasEmail?email:current.rows[0].email;
+    if(nextRole==='admin'&&!nextEmail)return res.status(400).json({error:'An email address is required for administrator accounts'});
+  }
   if(!await preventAdminSelfDeactivation(req,res,req.params.id,status))return;
   if (!await ensureActiveAdminRemains(req,res,req.params.id,role,status)) return;
-  const {rows}=await pool.query(`UPDATE users SET first_name=COALESCE($1,first_name),last_name=COALESCE($2,last_name),
-    full_name=COALESCE($3,full_name),role=COALESCE($4,role),team_group=COALESCE($5,team_group),status=COALESCE($6,status) WHERE id=$7
-    RETURNING id,username,first_name,last_name,full_name,role,team_group,status,must_change_password`,
-  [nameParts?.first_name||null,nameParts?.last_name||null,nameParts?fullNameFromParts(nameParts):null,role||null,team_group||null,status||null,req.params.id]);
+  let rows;
+  try{
+    ({rows}=await pool.query(`UPDATE users SET first_name=COALESCE($1,first_name),last_name=COALESCE($2,last_name),
+    full_name=COALESCE($3,full_name),role=COALESCE($4,role),team_group=COALESCE($5,team_group),
+    status=COALESCE($6,status),email=CASE WHEN $8::boolean THEN $7 ELSE email END WHERE id=$9
+    RETURNING id,username,first_name,last_name,full_name,email,role,team_group,status,must_change_password`,
+    [nameParts?.first_name||null,nameParts?.last_name||null,nameParts?fullNameFromParts(nameParts):null,role||null,team_group||null,status||null,email,hasEmail,req.params.id]));
+  }catch(error){
+    if(error.code==='23505'&&error.constraint==='users_email_unique')return res.status(409).json({error:'Email already exists'});
+    throw error;
+  }
+  if(!rows[0])return res.status(404).json({error:'User not found'});
+  if(hasEmail)await pool.query('DELETE FROM admin_password_reset_otps WHERE user_id=$1',[rows[0].id]);
   res.json(rows[0]);
 });
 app.put('/api/users/:id', auth(['admin']), async (req,res) => {
   const {role,team_group,student_id,status}=req.body;
+  const hasEmail=req.body?.email!==undefined;
+  if(hasEmail&&req.body.email!==null&&typeof req.body.email!=='string')return res.status(400).json({error:'Email must be a string'});
+  const email=typeof req.body?.email==='string'&&req.body.email.trim()?req.body.email.trim().toLowerCase():null;
   const hasName=req.body?.first_name!==undefined||req.body?.last_name!==undefined||req.body?.full_name!==undefined;
   const nameParts=hasName?getNameParts(req.body):null;
   const roles=['admin','dean','manager','store_property','team_leader','server','checker','student'];
@@ -371,6 +675,13 @@ app.put('/api/users/:id', auth(['admin']), async (req,res) => {
   if(role==='team_leader'&&!teams.includes(nextTeam))return res.status(400).json({error:'A valid team group is required for team leaders'});
   if(role===undefined&&team_group!==undefined&&team_group!==null&&!teams.includes(team_group))return res.status(400).json({error:'Invalid team group'});
   if(student_id!==undefined&&student_id!==null&&typeof student_id!=='string')return res.status(400).json({error:'Student ID must be a string'});
+  if(hasEmail&&email&&!emailPattern.test(email))return res.status(400).json({error:'Enter a valid email address'});
+  if(role==='admin'){
+    const current=await pool.query('SELECT email FROM users WHERE id=$1::int',[req.params.id]);
+    if(!current.rows[0])return res.status(404).json({error:'User not found'});
+    const nextEmail=hasEmail?email:current.rows[0].email;
+    if(!nextEmail)return res.status(400).json({error:'An email address is required for administrator accounts'});
+  }
   if(status!==undefined&&!['active','inactive'].includes(status))return res.status(400).json({error:'Status must be active or inactive'});
   if(!await preventAdminSelfDeactivation(req,res,req.params.id,status))return;
   if (!await ensureActiveAdminRemains(req,res,req.params.id,role,status)) return;
@@ -386,11 +697,19 @@ app.put('/api/users/:id', auth(['admin']), async (req,res) => {
   else if(team_group!==undefined)addUpdate('team_group',team_group||null);
   if(student_id!==undefined)addUpdate('student_id',student_id||null);
   if(status!==undefined)addUpdate('status',status);
+  if(hasEmail)addUpdate('email',email);
   if(!updates.length)return res.status(400).json({error:'No user fields to update'});
   values.push(req.params.id);
-  const {rows}=await pool.query(`UPDATE users SET ${updates.join(', ')} WHERE id=$${values.length}::int
-    RETURNING id,username,first_name,last_name,full_name,role,team_group,student_id,status,must_change_password,created_at`,values);
+  let rows;
+  try{
+    ({rows}=await pool.query(`UPDATE users SET ${updates.join(', ')} WHERE id=$${values.length}::int
+      RETURNING id,username,first_name,last_name,full_name,email,role,team_group,student_id,status,must_change_password,created_at`,values));
+  }catch(error){
+    if(error.code==='23505'&&error.constraint==='users_email_unique')return res.status(409).json({error:'Email already exists'});
+    throw error;
+  }
   if(!rows[0])return res.status(404).json({error:'User not found'});
+  if(hasEmail)await pool.query('DELETE FROM admin_password_reset_otps WHERE user_id=$1',[rows[0].id]);
   res.json(rows[0]);
 });
 app.post(['/api/admin/users/:id/reset-password','/api/users/:id/reset-password'], auth(['admin']), async (req,res) => {

@@ -118,11 +118,109 @@ function Login(){
   const [p,setP]=useState('');
   const [e,setE]=useState('');
   const [notice,setNotice]=useState('');
+  const [resetOpen,setResetOpen]=useState(false);
+  const [resetStage,setResetStage]=useState('username');
+  const [resetUsername,setResetUsername]=useState('');
+  const [adminEmail,setAdminEmail]=useState('');
+  const [otp,setOtp]=useState('');
+  const [resetToken,setResetToken]=useState('');
+  const [newPassword,setNewPassword]=useState('');
+  const [confirmPassword,setConfirmPassword]=useState('');
+  const [resetError,setResetError]=useState('');
+  const [resetNotice,setResetNotice]=useState('');
+  const [resetLoading,setResetLoading]=useState(false);
+  const [theme]=useState(()=>localStorage.getItem('scms_theme')||'bright');
   const location=useLocation();
   const sessionRevoked=location.state?.sessionRevoked;
   const [showPassword,setShowPassword]=useState(false);
   const [loading,setLoading]=useState(false);
   const nav=useNavigate();
+  const resetInputClass='w-full rounded-xl border border-[#dfe5ef] bg-[#eaf0ff] px-4 py-3 text-sm text-[#182033] outline-none transition focus:border-[#393478] focus:ring-2 focus:ring-[#393478]/15';
+  const closePasswordReset=()=>{
+    setResetOpen(false);
+    setResetStage('username');
+    setResetUsername('');
+    setAdminEmail('');
+    setOtp('');
+    setResetToken('');
+    setNewPassword('');
+    setConfirmPassword('');
+    setResetError('');
+    setResetNotice('');
+  };
+  const openPasswordReset=()=>{
+    setE('');
+    setNotice('');
+    setResetUsername('');
+    setAdminEmail('');
+    setResetError('');
+    setResetNotice('');
+    setResetOpen(true);
+  };
+  const checkResetUsername=async event=>{
+    event.preventDefault();
+    setResetError('');
+    setResetNotice('');
+    setResetLoading(true);
+    try{
+      await api('/api/auth/admin-password-reset/check-username',{
+        method:'POST',
+        body:JSON.stringify({username:resetUsername})
+      });
+      setResetStage('email');
+    }catch(error){setResetError(t(error.message))}
+    finally{setResetLoading(false)}
+  };
+  const requestOtp=async event=>{
+    event.preventDefault();
+    setResetError('');
+    setResetNotice('');
+    setResetLoading(true);
+    try{
+      const result=await api('/api/auth/admin-password-reset/request',{
+        method:'POST',
+        body:JSON.stringify({username:resetUsername,email:adminEmail})
+      });
+      setOtp('');
+      setResetStage('otp');
+      setResetNotice(t(result.message));
+    }catch(error){setResetError(t(error.message))}
+    finally{setResetLoading(false)}
+  };
+  const verifyOtp=async event=>{
+    event.preventDefault();
+    setResetError('');
+    setResetNotice('');
+    setResetLoading(true);
+    try{
+      const result=await api('/api/auth/admin-password-reset/verify',{
+        method:'POST',
+        body:JSON.stringify({username:resetUsername,email:adminEmail,otp})
+      });
+      setResetToken(result.resetToken);
+      setResetStage('password');
+    }catch(error){setResetError(t(error.message))}
+    finally{setResetLoading(false)}
+  };
+  const completePasswordReset=async event=>{
+    event.preventDefault();
+    setResetError('');
+    setResetNotice('');
+    if(newPassword!==confirmPassword){
+      setResetError(t('New password and confirmation do not match.'));
+      return;
+    }
+    setResetLoading(true);
+    try{
+      const result=await api('/api/auth/admin-password-reset/complete',{
+        method:'POST',
+        body:JSON.stringify({resetToken,password:newPassword})
+      });
+      closePasswordReset();
+      setNotice(t(result.message));
+    }catch(error){setResetError(t(error.message))}
+    finally{setResetLoading(false)}
+  };
   const submit=async event=>{
     event.preventDefault();
     setE('');
@@ -139,9 +237,9 @@ function Login(){
     }catch(error){setE(error.message)}
     finally{setLoading(false)}
   };
-  return <><PublicNav/><main className="flex min-h-[calc(100vh-76px)] items-center justify-center bg-[#f7f9fc] px-4 py-8">
+  return <><PublicNav/><main data-theme={theme} className={`relative flex min-h-[calc(100vh-76px)] items-center justify-center px-4 py-8 ${theme==='dark'?'bg-slate-950':'bg-[#f7f9fc]'}`}>
     {sessionRevoked&&<div role="alert" className="fixed left-1/2 top-[92px] z-50 w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-center text-sm font-semibold text-amber-900 shadow-lg">{t('Your session was logged out from another device/browser. Please log in again.')}</div>}
-    <form onSubmit={submit} className="w-full max-w-lg rounded-[28px] border border-[#dce4ef] bg-white px-7 py-9 shadow-[0_20px_35px_-20px_rgba(27,39,65,0.35)] sm:px-10 sm:py-10">
+    {!resetOpen&&<form onSubmit={submit} className="mx-auto w-full max-w-md rounded-2xl border border-[#dce4ef] bg-white p-8 shadow-xl">
       <div className="flex flex-col items-center text-center">
         <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-full bg-[#dce4f4]">
           <UniversityLogo className="h-full w-full"/>
@@ -177,9 +275,49 @@ function Login(){
       {notice&&<p className="mt-3 text-sm text-[#555d75]" role="status">{notice}</p>}
       <button className="mt-4 w-full rounded-xl bg-[#29266d] py-3 font-semibold text-white shadow-lg shadow-[#29266d]/15 transition hover:bg-[#211e5b] disabled:cursor-wait disabled:opacity-70" disabled={loading}>{t(loading?'Signing in…':'Login')}</button>
       <div className="mt-4 text-center">
-        <button type="button" className="text-sm font-semibold text-[#252363] hover:underline" onClick={()=>{setE('');setNotice(t('Contact your SCMS system administrator to reset your password.'))}}>{t('Forgot your password?')}</button>
+        <button type="button" className="text-sm font-semibold text-[#252363] hover:underline dark:text-sky-300" onClick={openPasswordReset}>{t('Forgot your password?')}</button>
       </div>
-    </form>
+    </form>}
+    {resetOpen&&<section aria-labelledby="admin-reset-title" className="mx-auto w-full max-w-md rounded-2xl border border-[#dce4ef] bg-white p-8 shadow-xl">
+      <div className="flex flex-col items-center text-center">
+        <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-full bg-[#dce4f4]">
+          <UniversityLogo className="h-full w-full"/>
+        </div>
+        <h1 id="admin-reset-title" className="mt-4 text-2xl font-extrabold tracking-tight text-[#252363]">{t('Forgot Password')}</h1>
+        <p className="mt-1 text-sm text-[#68758d]">{t('Enter your username to check administrator password recovery.')}</p>
+      </div>
+
+      {resetStage==='username'&&<form className="mt-8 space-y-4" onSubmit={checkResetUsername}>
+        <label className="block text-sm font-medium text-[#22283a]" htmlFor="admin-reset-username">{t('Username')}</label>
+        <input id="admin-reset-username" className={resetInputClass} autoComplete="username" required value={resetUsername} onChange={event=>setResetUsername(event.target.value)}/>
+        <button className="w-full rounded-xl bg-[#29266d] py-3 font-semibold text-white shadow-lg shadow-[#29266d]/15 transition hover:bg-[#211e5b] disabled:cursor-wait disabled:opacity-70" disabled={resetLoading}>{t(resetLoading?'Checking...':'Continue')}</button>
+      </form>}
+
+      {resetStage==='email'&&<form className="mt-8 space-y-4" onSubmit={requestOtp}>
+        <label className="block text-sm font-medium text-[#22283a]" htmlFor="admin-reset-email">{t('Admin Email')}</label>
+        <input id="admin-reset-email" className={resetInputClass} type="email" autoComplete="email" required value={adminEmail} onChange={event=>setAdminEmail(event.target.value)}/>
+        <button className="w-full rounded-xl bg-[#29266d] py-3 font-semibold text-white shadow-lg shadow-[#29266d]/15 transition hover:bg-[#211e5b] disabled:cursor-wait disabled:opacity-70" disabled={resetLoading}>{t(resetLoading?'Sending OTP...':'Send OTP')}</button>
+      </form>}
+
+      {resetStage==='otp'&&<form className="mt-8 space-y-4" onSubmit={verifyOtp}>
+        <label className="block text-sm font-medium text-[#22283a]" htmlFor="admin-reset-otp">{t('Enter 6-digit OTP')}</label>
+        <input id="admin-reset-otp" className={`${resetInputClass} text-center tracking-[0.4em]`} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required value={otp} onChange={event=>setOtp(event.target.value.replace(/\D/g,'').slice(0,6))}/>
+        <button className="w-full rounded-xl bg-[#29266d] py-3 font-semibold text-white shadow-lg shadow-[#29266d]/15 transition hover:bg-[#211e5b] disabled:cursor-wait disabled:opacity-70" disabled={resetLoading}>{t(resetLoading?'Verifying OTP...':'Verify OTP')}</button>
+        <button type="button" className="w-full text-sm font-semibold text-[#252363] hover:underline" disabled={resetLoading} onClick={requestOtp}>{t('Resend OTP')}</button>
+      </form>}
+
+      {resetStage==='password'&&<form className="mt-8 space-y-4" onSubmit={completePasswordReset}>
+        <label className="block text-sm font-medium text-[#22283a]" htmlFor="admin-reset-new-password">{t('New Password')}</label>
+        <input id="admin-reset-new-password" className={resetInputClass} type="password" autoComplete="new-password" minLength={8} maxLength={128} required value={newPassword} onChange={event=>setNewPassword(event.target.value)}/>
+        <label className="block text-sm font-medium text-[#22283a]" htmlFor="admin-reset-confirm-password">{t('Confirm New Password')}</label>
+        <input id="admin-reset-confirm-password" className={resetInputClass} type="password" autoComplete="new-password" minLength={8} maxLength={128} required value={confirmPassword} onChange={event=>setConfirmPassword(event.target.value)}/>
+        <button className="w-full rounded-xl bg-[#29266d] py-3 font-semibold text-white shadow-lg shadow-[#29266d]/15 transition hover:bg-[#211e5b] disabled:cursor-wait disabled:opacity-70" disabled={resetLoading}>{t(resetLoading?'Resetting Password...':'Reset Password')}</button>
+      </form>}
+
+      {resetError&&<p role="alert" className="mt-4 text-center text-sm font-semibold text-red-600">{resetError}</p>}
+      {resetNotice&&<p role="status" className="mt-4 text-center text-sm font-semibold text-green-700">{resetNotice}</p>}
+      <button type="button" className="mt-5 w-full text-sm font-semibold text-[#252363] hover:underline" onClick={closePasswordReset}>{t('Back to Login')}</button>
+    </section>}
   </main></>
 }
 function PasswordField({id,label,value,onChange,visible,onToggle,autoComplete}){

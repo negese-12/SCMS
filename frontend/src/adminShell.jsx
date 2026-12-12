@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, Navigate, Route, Routes, useSearchParams } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import PortalLayout from './PortalLayout.jsx';
+import { useLanguage } from './localization.jsx';
 const api=async(p,o={})=>{const h={...(o.headers||{})},t=localStorage.getItem('scms_token');if(t)h.Authorization='Bearer '+t;if(!(o.body instanceof FormData))h['Content-Type']='application/json';const r=await fetch(p,{...o,headers:h}),d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Request failed');return d};
 const get=()=>JSON.parse(localStorage.getItem('scms_user')||'null');
 const campuses=['Tulu Awuliya','Gimba','Mekane Selam'];
@@ -32,13 +33,14 @@ function Layout({children}){
  return <PortalLayout base="/admin" title="System Administrator" links={links}>{children}</PortalLayout>;
 }
 function Accounts(){
- const[f,setF]=useState({username:'',first_name:'',last_name:'',role:'dean',team_group:'',student_id:''});
+ const {t}=useLanguage();
+ const[f,setF]=useState({username:'',first_name:'',last_name:'',email:'',role:'dean',team_group:'',student_id:''});
  const[created,setCreated]=useState(false);
  const submit=async e=>{
   e.preventDefault();setCreated(false);
   try{
    await api('/api/admin/users',{method:'POST',body:JSON.stringify(f)});
-   setF({username:'',first_name:'',last_name:'',role:'dean',team_group:'',student_id:''});
+   setF({username:'',first_name:'',last_name:'',email:'',role:'dean',team_group:'',student_id:''});
    setCreated(true);
   }catch(error){alert(error.message)}
  };
@@ -48,6 +50,7 @@ function Accounts(){
    <label className="flex flex-col gap-1"><span>Username</span><input className="field" required value={f.username} onChange={e=>setF({...f,username:e.target.value})}/></label>
    <label className="flex flex-col gap-1"><span>First Name</span><input className="field" required value={f.first_name} onChange={e=>setF({...f,first_name:e.target.value})}/></label>
    <label className="flex flex-col gap-1"><span>Last Name</span><input className="field" required value={f.last_name} onChange={e=>setF({...f,last_name:e.target.value})}/></label>
+   <label className="flex flex-col gap-1"><span>{t(f.role==='admin'?'Admin Email':'Email')}{f.role==='admin'?' *':''}</span><input className="field" type="email" required={f.role==='admin'} value={f.email} onChange={e=>setF({...f,email:e.target.value})}/></label>
    <label className="flex flex-col gap-1"><span>Role</span><select className="field" value={f.role} onChange={e=>setF({...f,role:e.target.value,team_group:'',student_id:''})}>{['admin','dean','manager','store_property','team_leader','server','checker','student'].map(role=><option key={role} value={role}>{role}</option>)}</select></label>
    {f.role==='team_leader'&&<label className="flex flex-col gap-1"><span>Team Group</span><select className="field" required value={f.team_group} onChange={e=>setF({...f,team_group:e.target.value})}><option value="">Select Team Group</option>{['cooker','server','bread_maker','azegaj'].map(team=><option key={team} value={team}>{team}</option>)}</select></label>}
    {f.role==='student'&&<label className="flex flex-col gap-1"><span>Student ID</span><input className="field" required value={f.student_id} onChange={e=>setF({...f,student_id:e.target.value})}/></label>}
@@ -58,8 +61,9 @@ function Accounts(){
  </>;
 }
 function SystemAccountsDirectory(){
+ const {t}=useLanguage();
  const[r,setR]=useState([]),[q,setQ]=useState(''),[roleFilter,setRoleFilter]=useState('all'),[statusFilter,setStatusFilter]=useState('all');
- const[modal,setModal]=useState(null),[selected,setSelected]=useState(null),[edit,setEdit]=useState({first_name:'',last_name:'',role:'',team_group:''});
+ const[modal,setModal]=useState(null),[selected,setSelected]=useState(null),[edit,setEdit]=useState({first_name:'',last_name:'',email:'',role:'',team_group:''});
  const currentUser=get();
  const cannotDeactivate=user=>user.status==='active'
   &&((user.username||'').toLowerCase()==='admin'||String(user.id)===String(currentUser?.id));
@@ -69,16 +73,16 @@ function SystemAccountsDirectory(){
  useEffect(()=>{load()},[load]);
  const filtered=r.filter(user=>{
   const search=q.trim().toLowerCase();
-  return (!search||[user.full_name,user.username,user.student_id].some(value=>String(value||'').toLowerCase().includes(search)))
+  return (!search||[user.full_name,user.username,user.email,user.student_id].some(value=>String(value||'').toLowerCase().includes(search)))
    &&(roleFilter==='all'||user.role===roleFilter)
    &&(statusFilter==='all'||user.status===statusFilter);
  });
  const openView=user=>{setSelected(user);setModal('view')};
- const openEdit=user=>{setSelected(user);setEdit({first_name:user.first_name||'',last_name:user.last_name||'',role:user.role,team_group:user.team_group||''});setModal('edit')};
+ const openEdit=user=>{setSelected(user);setEdit({first_name:user.first_name||'',last_name:user.last_name||'',email:user.email||'',role:user.role,team_group:user.team_group||''});setModal('edit')};
  const saveEdit=async e=>{
   e.preventDefault();
   try{
-   const payload={first_name:edit.first_name,last_name:edit.last_name,role:edit.role,team_group:edit.role==='team_leader'?edit.team_group:null};
+   const payload={first_name:edit.first_name,last_name:edit.last_name,email:edit.email,role:edit.role,team_group:edit.role==='team_leader'?edit.team_group:null};
    await api(`/api/users/${selected.id}`,{method:'PUT',body:JSON.stringify(payload)});
    setModal(null);load();
   }catch(error){alert(error.message)}
@@ -102,9 +106,9 @@ function SystemAccountsDirectory(){
    <select className="field" aria-label="Filter by status" value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}><option value="all">All</option><option value="active">active</option><option value="inactive">inactive</option></select>
   </div>
   <div className="card overflow-auto"><table className="table">
-   <thead><tr><th>Full Name</th><th>Username</th><th>Role / Team</th><th>Password Status</th><th>Status</th><th>Created Date</th><th>Actions</th></tr></thead>
+   <thead><tr><th>Full Name</th><th>Email</th><th>Username</th><th>Role / Team</th><th>Password Status</th><th>Status</th><th>Created Date</th><th>Actions</th></tr></thead>
    <tbody>{filtered.map(user=><tr key={user.id}>
-    <td>{user.full_name}</td><td>{user.username}</td>
+    <td>{user.full_name}</td><td>{user.email||'—'}</td><td>{user.username}</td>
     <td><span>{user.role}</span>{user.team_group&&<div className="text-sm text-slate-500">{user.team_group}</div>}</td>
     <td><span className={`rounded-full px-3 py-1 text-sm font-bold ${user.must_change_password?'bg-amber-100 text-amber-800':'bg-green-100 text-green-700'}`}>{user.must_change_password?'Must Change':'Updated'}</span></td>
     <td><span className={`rounded-full px-3 py-1 text-sm font-bold ${user.status==='active'?'bg-green-100 text-green-700':'bg-red-100 text-red-700'}`}>{user.status}</span></td>
@@ -116,13 +120,14 @@ function SystemAccountsDirectory(){
    <div className="card max-h-[90vh] w-full max-w-xl overflow-auto p-6" onClick={e=>e.stopPropagation()}>
     {modal==='view'?<>
      <h2 className="mb-4 text-xl font-black">User Profile</h2>
-     <dl className="grid gap-3 sm:grid-cols-2">{[['ID',selected.id],['Full Name',selected.full_name],['Username',selected.username],['Role',selected.role],['Team Group',selected.team_group||'-'],['Student ID',selected.student_id||'-'],['Status',selected.status],['Password Status',selected.must_change_password?'Must Change':'Updated'],['Created Date',selected.created_at?new Date(selected.created_at).toLocaleString():'-']].map(([label,value])=><div key={label}><dt className="text-sm text-slate-500">{label}</dt><dd className="font-semibold">{String(value)}</dd></div>)}</dl>
+     <dl className="grid gap-3 sm:grid-cols-2">{[['ID',selected.id],['Full Name',selected.full_name],['Username',selected.username],['Email',selected.email||'-'],['Role',selected.role],['Team Group',selected.team_group||'-'],['Student ID',selected.student_id||'-'],['Status',selected.status],['Password Status',selected.must_change_password?'Must Change':'Updated'],['Created Date',selected.created_at?new Date(selected.created_at).toLocaleString():'-']].map(([label,value])=><div key={label}><dt className="text-sm text-slate-500">{label}</dt><dd className="font-semibold">{String(value)}</dd></div>)}</dl>
      <button className="btn btn-primary mt-5" onClick={()=>setModal(null)}>Close</button>
     </>:<>
      <h2 className="mb-4 text-xl font-black">Edit User</h2>
      <form className="grid gap-4" onSubmit={saveEdit}>
       <label className="flex flex-col gap-1"><span>First Name</span><input className="field" required value={edit.first_name} onChange={e=>setEdit({...edit,first_name:e.target.value})}/></label>
       <label className="flex flex-col gap-1"><span>Last Name</span><input className="field" required value={edit.last_name} onChange={e=>setEdit({...edit,last_name:e.target.value})}/></label>
+       <label className="flex flex-col gap-1"><span>{t(edit.role==='admin'?'Admin Email':'Email')}{edit.role==='admin'?' *':''}</span><input className="field" type="email" required={edit.role==='admin'} value={edit.email} onChange={e=>setEdit({...edit,email:e.target.value})}/><span className="text-xs text-slate-500">{t('Required for administrator password recovery.')}</span></label>
       <label className="flex flex-col gap-1"><span>Role</span><select className="field" value={edit.role} onChange={e=>setEdit({...edit,role:e.target.value,team_group:e.target.value==='team_leader'?edit.team_group:''})}>{roles.map(role=><option key={role} value={role}>{role}</option>)}</select></label>
       {edit.role==='team_leader'&&<label className="flex flex-col gap-1"><span>Team Group</span><select className="field" required value={edit.team_group} onChange={e=>setEdit({...edit,team_group:e.target.value})}><option value="">Select Team Group</option>{teams.map(team=><option key={team} value={team}>{team}</option>)}</select></label>}
       <div className="flex gap-2"><button className="btn btn-primary">Save Changes</button><button type="button" className="btn" onClick={()=>setModal(null)}>Cancel</button></div>

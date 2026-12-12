@@ -75,6 +75,7 @@ export default function PortalLayout({base,title,links,children}){
   const [settingsError,setSettingsError]=useState('');
   const [profileEditing,setProfileEditing]=useState(false);
   const [profileDraft,setProfileDraft]=useState(()=>profileNameParts(user));
+  const [profileEmail,setProfileEmail]=useState(()=>user.role==='admin'?user.email||'':'');
   const [profileFile,setProfileFile]=useState(null);
   const [profilePreview,setProfilePreview]=useState('');
   const [profileSaving,setProfileSaving]=useState(false);
@@ -170,11 +171,23 @@ export default function PortalLayout({base,title,links,children}){
       setSessions(rows=>rows.filter(row=>row.session_id===localStorage.getItem('scms_session_id')));
     }catch(error){setSettingsError(error.message);}
   };
-  const openProfile=()=>{
-    setProfileDraft(profileNameParts(user));setProfileFile(null);setProfilePreview('');setProfileError('');setProfileEditing(false);setPopover(null);setModal('profile');
+  const openProfile=async()=>{
+    setProfileDraft(profileNameParts(user));setProfileEmail(user.role==='admin'?user.email||'':'');
+    setProfileFile(null);setProfilePreview('');setProfileError('');setProfileEditing(false);setPopover(null);setModal('profile');
+    try{
+      const token=localStorage.getItem('scms_token');
+      const response=await fetch('/api/auth/profile',{headers:{Authorization:`Bearer ${token}`}});
+      const data=await response.json().catch(()=>({}));
+      if(!response.ok)throw new Error(data.error||'Unable to load profile');
+      const updated={...user,...data.user};
+      localStorage.setItem('scms_user',JSON.stringify(updated));setUser(updated);
+      setProfileDraft(profileNameParts(updated));
+      setProfileEmail(updated.role==='admin'?updated.email||'':'');
+    }catch(error){setProfileError(t(error.message));}
   };
   const cancelProfile=()=>{
-    setProfileDraft(profileNameParts(user));setProfileFile(null);setProfilePreview('');setProfileError('');setProfileEditing(false);
+    setProfileDraft(profileNameParts(user));setProfileEmail(user.role==='admin'?user.email||'':'');
+    setProfileFile(null);setProfilePreview('');setProfileError('');setProfileEditing(false);
   };
   const selectProfilePhoto=event=>{
     const file=event.target.files?.[0];
@@ -190,14 +203,17 @@ export default function PortalLayout({base,title,links,children}){
       const form=new FormData();
       form.append('first_name',profileDraft.first_name.trim());
       form.append('last_name',profileDraft.last_name.trim());
+      if(user.role==='admin')form.append('email',profileEmail.trim());
       if(profileFile)form.append('photo',profileFile);
       const token=localStorage.getItem('scms_token');
       const response=await fetch('/api/auth/profile',{method:'PUT',headers:{Authorization:`Bearer ${token}`},body:form});
       const data=await response.json().catch(()=>({}));
       if(!response.ok)throw new Error(data.error||'Unable to update profile');
       const updated={...user,...data.user};
-      localStorage.setItem('scms_user',JSON.stringify(updated));setUser(updated);setProfileEditing(false);setProfileFile(null);setProfilePreview('');
-    }catch(error){setProfileError(error.message);}
+      localStorage.setItem('scms_user',JSON.stringify(updated));setUser(updated);
+      setProfileEmail(updated.role==='admin'?updated.email||'':'');
+      setProfileEditing(false);setProfileFile(null);setProfilePreview('');
+    }catch(error){setProfileError(t(error.message));}
     finally{setProfileSaving(false);}
   };
 
@@ -297,11 +313,12 @@ export default function PortalLayout({base,title,links,children}){
             </span>
             {profileEditing&&<label className="btn btn-primary cursor-pointer">{t('Change Photo')}<input type="file" accept="image/*" className="hidden" onChange={selectProfilePhoto}/></label>}
           </div>
+          {profileError&&<p role="alert" className="mt-4 text-sm font-semibold text-red-600">{profileError}</p>}
           {profileEditing?<form className="mt-5 space-y-4" onSubmit={saveProfile}>
             <label className="block text-sm font-semibold">{t('First Name')}<input required className="field mt-1" value={profileDraft.first_name} onChange={event=>setProfileDraft({...profileDraft,first_name:event.target.value})}/></label>
             <label className="block text-sm font-semibold">{t('Last Name')}<input required className="field mt-1" value={profileDraft.last_name} onChange={event=>setProfileDraft({...profileDraft,last_name:event.target.value})}/></label>
+            {user.role==='admin'&&<label className="block text-sm font-semibold">{t('Admin Email')}<input required className="field mt-1" type="email" autoComplete="email" placeholder={t('Add Email')} value={profileEmail} onChange={event=>setProfileEmail(event.target.value)}/></label>}
             <div className="grid gap-3 sm:grid-cols-2"><div><p className="text-sm text-slate-500">{t('Username')}</p><p className="font-semibold">@{user.username}</p></div><div><p className="text-sm text-slate-500">{t('Role')}</p><p className="font-semibold"><RoleName role={user.role}/></p></div>{user.team_group&&<div><p className="text-sm text-slate-500">{t('Team Group')}</p><p className="font-semibold">{user.team_group}</p></div>}<div><p className="text-sm text-slate-500">{t('Account Status')}</p><p className="font-semibold capitalize">{t(user.status||'active')}</p></div></div>
-            {profileError&&<p className="text-sm font-semibold text-red-600">{profileError}</p>}
             <div className="flex gap-2"><button className="btn btn-primary" disabled={profileSaving}>{profileSaving?t('Saving...'):t('Save Changes')}</button><button type="button" className="btn" onClick={cancelProfile}>{t('Cancel')}</button></div>
           </form>:<>
           <dl className="mt-5 grid gap-4 sm:grid-cols-2">
@@ -310,9 +327,10 @@ export default function PortalLayout({base,title,links,children}){
             <div><dt className="text-sm text-slate-500">{t('Role')}</dt><dd className="font-semibold"><RoleName role={user.role}/></dd></div>
             {user.team_group&&<div><dt className="text-sm text-slate-500">{t('Team Group')}</dt><dd className="font-semibold">{user.team_group}</dd></div>}
             <div><dt className="text-sm text-slate-500">{t('Account Status')}</dt><dd className="font-semibold capitalize">{t(user.status||'active')}</dd></div>
+            {user.role==='admin'&&<div><dt className="text-sm text-slate-500">{t('Email')}</dt><dd className="font-semibold break-all">{user.email||t('No email set — Add Email')}</dd></div>}
           </dl>
           </>}
-          <button type="button" className="btn btn-primary mt-5" onClick={()=>setProfileEditing(true)}>{t('Edit Profile')}</button>
+          {!profileEditing&&<button type="button" className="btn btn-primary mt-5" onClick={()=>setProfileEditing(true)}>{t(user.role==='admin'&&!user.email?'Add Email':'Edit Profile')}</button>}
         </>:<>
           <h2 className="text-xl font-bold">{t('Dashboard Settings')}</h2>
           <div className="mt-5 grid gap-4 sm:grid-cols-2">

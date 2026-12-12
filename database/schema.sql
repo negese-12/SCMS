@@ -1,7 +1,7 @@
 CREATE TABLE IF NOT EXISTS users (
   id SERIAL PRIMARY KEY, username VARCHAR(100) UNIQUE NOT NULL,
   first_name VARCHAR(75) NOT NULL DEFAULT '', last_name VARCHAR(75) NOT NULL DEFAULT '',
-  full_name VARCHAR(150) NOT NULL,
+  full_name VARCHAR(150) NOT NULL, email VARCHAR(255) NULL,
   password_hash TEXT NOT NULL, role VARCHAR(30) CHECK (role IN ('admin','dean','manager','store_property','team_leader','server','checker','student')) NOT NULL,
   team_group VARCHAR(30) CHECK (team_group IN ('cooker','server','bread_maker','azegaj')) NULL,
   student_id VARCHAR(50) NULL, status VARCHAR(20) CHECK (status IN ('active','inactive')) DEFAULT 'active',
@@ -11,6 +11,9 @@ CREATE TABLE IF NOT EXISTS users (
 );
 ALTER TABLE users ADD COLUMN IF NOT EXISTS first_name VARCHAR(75) NOT NULL DEFAULT '';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS last_name VARCHAR(75) NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email VARCHAR(255);
+CREATE UNIQUE INDEX IF NOT EXISTS users_email_unique
+  ON users(LOWER(BTRIM(email))) WHERE email IS NOT NULL AND BTRIM(email)<>'';
 UPDATE users SET
   first_name=split_part(BTRIM(full_name), ' ', 1),
   last_name=BTRIM(regexp_replace(BTRIM(full_name), '^[^[:space:]]+[[:space:]]*', ''))
@@ -29,6 +32,15 @@ CREATE TABLE IF NOT EXISTS user_sessions (
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   last_active_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   is_revoked BOOLEAN DEFAULT FALSE
+);
+CREATE TABLE IF NOT EXISTS admin_password_reset_otps (
+  user_id INT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  otp_hash TEXT NULL,
+  reset_token_hash TEXT NULL,
+  attempt_count INT NOT NULL DEFAULT 0,
+  verified_at TIMESTAMPTZ NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS students (
   student_id VARCHAR(50) PRIMARY KEY,
