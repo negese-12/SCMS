@@ -51,6 +51,7 @@ const formatMenuReference=(row,t=value=>value)=>{
     return `${t(day)} · ${t(meal)} · ${row.menu_dish_name}`;
   }
   const reference=String(row.menu_reference||'').replace(/^Menu:\s*/i,'');
+  if(reference==='Weekly menu plan')return t(reference);
   return formatMovementNotes(`Menu: ${reference}`).replace(/^Menu:\s*/i,'').replace(/^(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b/,day=>t(day)).replace(/( · )(Breakfast|Lunch|Dinner)( · )/,(match,before,meal,after)=>`${before}${t(meal)}${after}`);
 };
 const handoverStatusLabels={
@@ -108,7 +109,7 @@ export function StockInPage() {
     finally{setSaving(false);}
   };
   return <section>
-    <h1 className="mb-2 text-2xl font-black">{t('Stock In / Receive Stock')}</h1>
+    <h1 className="mb-2 leading-tight tracking-tight text-lg sm:text-xl lg:text-2xl font-bold">{t('Stock In / Receive Stock')}</h1>
     <p className="mb-4 text-sm text-slate-600 dark:text-slate-300">{t('Record every delivery here to update inventory and its IN movement history.')}</p>
     <form className="card grid gap-4 p-5 md:grid-cols-2 xl:grid-cols-3" onSubmit={submit}>
       <label className="text-sm font-bold">{t('Item Name')}
@@ -148,24 +149,21 @@ export function StoreDashboard({ section = 'stockHistory' }) {
   const [items, setItems] = useState([]);
   const [stockLogs, setStockLogs] = useState([]);
   const [conversions, setConversions] = useState([]);
-  const [menuOptions, setMenuOptions] = useState([]);
-  const [issueForm, setIssueForm] = useState({ food_item_id: '', quantity: '', menu_id: '', needs_preparation: false, target_group: 'cooker', student_count: '', notes: '' });
+  const [issueForm, setIssueForm] = useState({ food_item_id: '', quantity: '', needs_preparation: false, target_group: 'cooker', student_count: '', notes: '' });
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
   const load = async () => {
     try {
-      const [food, _signed, logs, conversionRows, menuRows] = await Promise.all([
+      const [food, _signed, logs, conversionRows] = await Promise.all([
         api('/api/food-items'),
         api('/api/signed-handovers'),
         api('/api/stock/logs'),
-        api('/api/food-conversions'),
-        api('/api/menus')
+        api('/api/food-conversions')
       ]);
       setItems(food);
       setStockLogs(logs);
       setConversions(conversionRows);
-      setMenuOptions(menuRows);
     } catch (e) {
       setError(e.message);
     }
@@ -190,7 +188,7 @@ export function StoreDashboard({ section = 'stockHistory' }) {
         method: 'POST',
         body: JSON.stringify(issueForm)
       });
-      setIssueForm({ food_item_id: '', quantity: '', menu_id: '', needs_preparation: false, target_group: 'cooker', student_count: '', notes: '' });
+      setIssueForm({ food_item_id: '', quantity: '', needs_preparation: false, target_group: 'cooker', student_count: '', notes: '' });
       setNotice('Material signed and issued. The receiving team must accept it.');
       await load();
     } catch (e) { setError(e.message); }
@@ -205,12 +203,12 @@ export function StoreDashboard({ section = 'stockHistory' }) {
 
   return <div className="space-y-6">
     {section==='stockHistory'&&<section>
-      <h2 className="mb-4 text-xl font-black">{t('Stock Movement History')}</h2>
+      <h2 className="mb-4 leading-tight tracking-tight text-base sm:text-lg lg:text-xl font-semibold">{t('Stock Movement History')}</h2>
       <div className="card overflow-auto"><table className="table"><thead><tr><th>{t('Date')}</th><th>{t('Item')}</th><th>{t('Movement')}</th><th>{t('Quantity')}</th><th>{t('Supplier / Issued to')}</th><th>{t('Notes / Voucher')}</th></tr></thead>
         <tbody>{stockLogs.map(log => <tr key={log.id}><td>{log.log_date?.slice(0,10)}</td><td>{log.item_name}</td><td>{t(log.movement_type)}</td><td>{log.quantity} {log.unit}</td><td>{log.movement_type==='IN'?log.source||'-':log.issued_to||'-'}</td><td>{formatMovementNotes(log.notes)}</td></tr>)}</tbody></table></div>
     </section>}
     {section==='issue'&&<section>
-      <h2 className="mb-4 text-xl font-black">{t('Issue Material from Store (Stock OUT & Send)')}</h2>
+      <h2 className="mb-4 leading-tight tracking-tight text-base sm:text-lg lg:text-xl font-semibold">{t('Issue Material from Store (Stock OUT & Send)')}</h2>
       <form className="card grid gap-3 p-5 md:grid-cols-2 xl:grid-cols-3" onSubmit={issueItem}>
         <label className="text-sm font-semibold">{t('Item')}
           <select className="field mt-1" required value={issueForm.food_item_id} onChange={e => setIssueForm({ ...issueForm, food_item_id: e.target.value })}>
@@ -226,12 +224,6 @@ export function StoreDashboard({ section = 'stockHistory' }) {
         </label>
         <label className="text-sm font-semibold">{t('Student Count')}
           <input className="field mt-1" type="number" min="0" value={issueForm.student_count} onChange={e => setIssueForm({ ...issueForm, student_count: e.target.value })} placeholder={t('Expected students')}/>
-        </label>
-        <label className="text-sm font-semibold">{t('Meal / Week Reference')}
-          <select className="field mt-1" required value={issueForm.menu_id} onChange={e => setIssueForm({ ...issueForm, menu_id: e.target.value })}>
-            <option value="">{t('Select planned menu')}</option>
-            {menuOptions.map(menu => <option key={menu.id} value={menu.id}>{menu.day_of_week} · {menu.meal_type[0].toUpperCase()+menu.meal_type.slice(1)} · {menu.dish_name}</option>)}
-          </select>
         </label>
         <label className="flex items-center gap-2 self-end rounded-lg border p-3">
           <input type="checkbox" checked={issueForm.needs_preparation} onChange={e => setIssueForm({ ...issueForm, needs_preparation: e.target.checked, target_group: e.target.checked ? 'azegaj' : 'cooker' })}/>
@@ -261,7 +253,7 @@ export function StoreDashboard({ section = 'stockHistory' }) {
     </section>}
 
     {section==='inventory'&&<section>
-      <h2 className="mb-4 text-xl font-black">{t('Current Inventory')}</h2>
+      <h2 className="mb-4 leading-tight tracking-tight text-base sm:text-lg lg:text-xl font-semibold">{t('Current Inventory')}</h2>
       <p className="mb-4 text-sm text-slate-600 dark:text-slate-300">{t('Receive new items and stock quantities from')} <Link className="font-bold text-[#0b7ec8]" to="/store/stock-in">{t('Stock In')}</Link>.</p>
       {lowStockCount > 0 && <p className="mb-3 rounded-lg bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">{lowStockCount} {t('inventory item(s) are at or below their low-stock alert level.')}</p>}
       <div className="card overflow-auto"><table className="table"><thead><tr><th>{t('Item')}</th><th>{t('Category')}</th><th>{t('Quantity')}</th><th>{t('Unit')}</th><th>{t('Low-stock alert')}</th><th/></tr></thead>
@@ -303,7 +295,7 @@ export function IssuedMaterialsPage() {
   });
   return <div>
     <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-      <h1 className="text-2xl font-black">{t('Issued Materials & Signatures')}</h1>
+      <h1 className="leading-tight tracking-tight text-lg sm:text-xl lg:text-2xl font-bold">{t('Issued Materials & Signatures')}</h1>
       <button type="button" className="btn btn-primary" onClick={()=>load()} disabled={loading}>{t(loading?'Refreshing…':'Refresh')}</button>
     </div>
     <div className="card mb-4 grid gap-3 p-4 md:grid-cols-2">
@@ -340,14 +332,14 @@ export function StoreMenuPlan() {
   },[]);
   const menuFor=(day,meal)=>menus.find(menu=>menu.day_of_week===day&&menu.meal_type===meal);
   return <div>
-    <h1 className="mb-4 text-2xl font-black">{t('Weekly Cafeteria Menu')}</h1>
+    <h1 className="mb-4 leading-tight tracking-tight text-lg sm:text-xl lg:text-2xl font-bold">{t('Weekly Cafeteria Menu')}</h1>
     {error&&<p className="mb-4 font-semibold text-red-600">{error}</p>}
     {menus.length===0?<p className="card p-5">No menus are scheduled yet.</p>:<div className="space-y-4">{menuWeekdays.map(day=><section className="card p-4" key={day}>
-      <header className="mb-3"><h2 className="text-lg font-black">{t(day)}</h2></header>
+      <header className="mb-3"><h2 className="leading-tight tracking-tight text-base sm:text-lg lg:text-xl font-semibold">{t(day)}</h2></header>
       <div className="grid gap-3 sm:grid-cols-3">{menuMeals.map(meal=>{
         const menu=menuFor(day,meal);
         return <article className="rounded-xl border border-slate-200 p-3 dark:border-slate-700" key={meal}>
-          <h3 className="font-bold capitalize">{t(meal[0].toUpperCase()+meal.slice(1))}</h3>
+          <h3 className="capitalize leading-snug tracking-tight text-sm sm:text-base lg:text-lg font-semibold">{t(meal[0].toUpperCase()+meal.slice(1))}</h3>
           <p className="mt-2 font-semibold">{menu?.dish_name||'Not scheduled'}</p>
         </article>;
       })}</div>
@@ -385,27 +377,28 @@ export function AssetHandoversPage({ view = 'assigned' }) {
   return <div className="space-y-6">
     {error && <p className="font-semibold text-red-600">{error}</p>}
     {view==='assigned'&&<>
-      <h1 className="text-2xl font-black">Asset Handovers &amp; Sign-off</h1>
+      <h1 className="leading-tight tracking-tight text-lg sm:text-xl lg:text-2xl font-bold">Asset Handovers &amp; Sign-off</h1>
       <p className="text-sm text-slate-600">Assigned to {assetTeamLabel(currentUser.team_group)} · Accepted assets remain in use with your team.</p>
       {assignedAssets.length===0?<p className="card p-4">No assets are currently held by your team.</p>:<div className="card overflow-auto"><table className="table min-w-[900px]"><thead><tr><th>ESIC / Serial</th><th>Asset</th><th>Campus</th><th>Quantity</th><th>Condition</th><th>Assigned</th><th>Status</th></tr></thead><tbody>{assignedAssets.map(asset=><tr key={asset.id}><td>{asset.serial_code}</td><td>{asset.asset_name}</td><td>{asset.campus}</td><td>{asset.quantity}</td><td>{asset.condition_status}</td><td>{asset.assigned_at?when(asset.assigned_at):'—'}</td><td><span className="rounded-full bg-green-100 px-3 py-1 text-sm font-bold text-green-800">In Use</span></td></tr>)}</tbody></table></div>}
     </>}
     {view==='incoming'&&<>
-      <h1 className="text-2xl font-black">Incoming Assets</h1>
-      <h2 className="font-bold">Awaiting Asset Acceptance / Signature</h2>
+      <h1 className="leading-tight tracking-tight text-lg sm:text-xl lg:text-2xl font-bold">Incoming Assets</h1>
+      <h2 className="leading-tight tracking-tight text-base sm:text-lg lg:text-xl font-semibold">Awaiting Asset Acceptance / Signature</h2>
       {pendingAssets.length===0?<p className="card p-4">No assets are awaiting sign-off.</p>:pendingAssets.map(asset=><div className="card mb-3 flex flex-wrap items-center justify-between gap-3 p-4" key={asset.id}>
         <div><b>{asset.asset_name}</b> · {asset.serial_code}<div className="text-sm text-slate-600">{asset.campus} · Qty {asset.asset_quantity||asset.quantity} · {asset.condition_status}</div><div className="text-sm">Forwarded from: {assetTeamLabel(asset.from_team)}</div></div>
         <button className="btn btn-primary" onClick={()=>acceptAsset(asset.id)}>Accept / Sign Asset</button>
       </div>)}
     </>}
     {view==='history'&&<>
-      <h1 className="text-2xl font-black">Asset History</h1>
-      <h2 className="font-bold">Signed Asset History</h2>
+      <h1 className="leading-tight tracking-tight text-lg sm:text-xl lg:text-2xl font-bold">Asset History</h1>
+      <h2 className="leading-tight tracking-tight text-base sm:text-lg lg:text-xl font-semibold">Signed Asset History</h2>
       <AssetHistoryTable rows={signedAssets}/>
     </>}
   </div>;
 }
 
 export function FoodHandoversPage({ view = 'incoming' }) {
+  const {t}=useLanguage();
   const currentUser = user();
   const [rows, setRows] = useState([]);
   const [error, setError] = useState('');
@@ -439,28 +432,28 @@ export function FoodHandoversPage({ view = 'incoming' }) {
   return <div className="space-y-6">
     {error && <p className="font-semibold text-red-600">{error}</p>}
     {view==='incoming'&&<section>
-      <h1 className="mb-4 text-2xl font-black">Incoming Food</h1>
-      <h2 className="mb-2 font-bold">Food / Ingredients Awaiting Your Signature</h2>
+      <h1 className="mb-4 leading-tight tracking-tight text-lg sm:text-xl lg:text-2xl font-bold">Incoming Food</h1>
+      <h2 className="mb-2 leading-tight tracking-tight text-base sm:text-lg lg:text-xl font-semibold">Food / Ingredients Awaiting Your Signature</h2>
       {incoming.length === 0 ? <p className="card p-4">No materials are awaiting acceptance.</p> : incoming.map(row =>
         <div className="card mb-3 flex flex-wrap items-center justify-between gap-3 p-4" key={row.id}>
-          <div><b>{row.item_name}</b> · {row.quantity} {row.unit}<div className="text-sm text-slate-600">{stages[row.stage]} · {row.menu_reference}</div><div className="text-sm">Sent by {row.sent_by_name} at {when(row.sent_signed_at)}</div></div>
+          <div><b>{row.item_name}</b> · {row.quantity} {row.unit}<div className="text-sm text-slate-600">{stages[row.stage]} · {t(row.menu_reference)}</div><div className="text-sm">Sent by {row.sent_by_name} at {when(row.sent_signed_at)}</div></div>
           <button className="btn btn-primary" onClick={() => accept(row.id)}>Accept / Sign Food</button>
         </div>)}
     </section>}
     {view==='forward'&&<section>
-      <h1 className="mb-4 text-2xl font-black">Forward Food</h1>
+      <h1 className="mb-4 leading-tight tracking-tight text-lg sm:text-xl lg:text-2xl font-bold">Forward Food</h1>
       {currentUser.team_group === 'server'
         ?<><p className="card mb-4 p-4">After accepting food, record its distribution here. Use <Link className="font-bold text-[#0b7ec8]" to="/leader/gate-verification">One-Card Gate Verification</Link> for serving verification and Food Waste to report leftovers.</p>
-          <h2 className="mb-2 text-xl font-bold">Accepted Food Ready for Distribution</h2>
+          <h2 className="mb-2 leading-tight tracking-tight text-base sm:text-lg lg:text-xl font-semibold">Accepted Food Ready for Distribution</h2>
           {serverDistribution.length===0?<p className="card p-4">No accepted food handovers are ready for distribution.</p>:serverDistribution.map(row=><DistributionForm key={row.id} row={row} onDone={load} onError={setError}/>)}</>
         :<>
-      <h2 className="mb-2 font-bold">{currentUser.team_group === 'azegaj' ? 'Prepare & Forward Food' : 'Finish Cooking / Baking & Forward Food'}</h2>
+      <h2 className="mb-2 leading-tight tracking-tight text-base sm:text-lg lg:text-xl font-semibold">{currentUser.team_group === 'azegaj' ? 'Prepare & Forward Food' : 'Finish Cooking / Baking & Forward Food'}</h2>
       {ready.length === 0 ? <p className="card p-4">Accept an incoming handover before forwarding.</p> : ready.map(row =>
-        <ForwardForm key={row.id} row={row} group={currentUser.team_group} onDone={load} onError={setError}/>)}
+        <ForwardForm key={row.id} row={row} group={currentUser.team_group} onDone={load} onError={setError} t={t}/>)}
         </>}
     </section>}
     {view==='history'&&<section>
-      <h1 className="mb-4 text-2xl font-black">Signed Food History</h1>
+      <h1 className="mb-4 leading-tight tracking-tight text-lg sm:text-xl lg:text-2xl font-bold">Signed Food History</h1>
       <div className="card mb-4 grid gap-3 p-4 md:grid-cols-3">
         <input className="field" placeholder="Search item or meal reference" aria-label="Search food history by item" value={historySearch} onChange={event=>setHistorySearch(event.target.value)}/>
         <select className="field" aria-label="Filter food history by meal" value={historyMeal} onChange={event=>setHistoryMeal(event.target.value)}>
@@ -470,7 +463,7 @@ export function FoodHandoversPage({ view = 'incoming' }) {
           <option value="all">All Statuses</option>{historyStatuses.map(status=><option key={status} value={status}>{status.replaceAll('_',' ')}</option>)}
         </select>
       </div>
-      <SignedTable rows={filteredHistory} emptyMessage="No signed food history matches these filters."/>
+      <SignedTable rows={filteredHistory} emptyMessage="No signed food history matches these filters." t={t}/>
     </section>}
   </div>;
 }
@@ -492,7 +485,7 @@ function DistributionForm({ row, onDone, onError }) {
   </form>;
 }
 
-function ForwardForm({ row, group, onDone, onError }) {
+function ForwardForm({ row, group, onDone, onError, t=value=>value }) {
   const [form, setForm] = useState({ item_name: group === 'azegaj' ? `Prepared ${row.item_name}` : '', quantity: row.quantity, unit: row.unit, target_group: 'cooker', output_quantity: row.output_quantity||'', student_count: row.student_count||'', notes: '' });
   const submit = async event => {
     event.preventDefault();
@@ -503,7 +496,7 @@ function ForwardForm({ row, group, onDone, onError }) {
     } catch (e) { onError(e.message); }
   };
   return <form className="card mb-3 grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-5" onSubmit={submit}>
-    <div className="text-sm md:col-span-2 xl:col-span-5"><b>Accepted:</b> {row.item_name} · {row.quantity} {row.unit} · {row.menu_reference}</div>
+    <div className="text-sm md:col-span-2 xl:col-span-5"><b>Accepted:</b> {row.item_name} · {row.quantity} {row.unit} · {t(row.menu_reference)}</div>
     <div className="rounded-lg bg-sky-50 p-3 text-sm md:col-span-2 xl:col-span-5"><b>Calculated expected output:</b> {row.output_quantity||'—'} {row.output_unit?.replaceAll('_',' ')||'units'} for {row.student_count||0} students ({row.per_student||'—'} per student)</div>
     <input className="field" required placeholder={group === 'azegaj' ? 'Prepared item (e.g. Teff flour)' : 'Prepared meal / baked item'} value={form.item_name} onChange={e => setForm({ ...form, item_name: e.target.value })}/>
     <input className="field" type="number" min="0.01" step="0.01" required value={form.quantity} onChange={e => setForm({ ...form, quantity: e.target.value })}/>
@@ -525,13 +518,14 @@ export function AssetHandoverHistoryPage({ title = 'Asset Handover History' }) {
       .catch(e => setError(e.message));
   }, []);
   return <div>
-    <h1 className="mb-4 text-2xl font-black">{title}</h1>
+    <h1 className="mb-4 leading-tight tracking-tight text-lg sm:text-xl lg:text-2xl font-bold">{title}</h1>
     {error && <p className="mb-3 text-red-600">{error}</p>}
     <AssetHistoryTable rows={rows}/>
   </div>;
 }
 
 export function FoodHandoverHistoryPage({ title = 'Food Handover History' }) {
+  const {t}=useLanguage();
   const [rows, setRows] = useState([]);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -540,20 +534,20 @@ export function FoodHandoverHistoryPage({ title = 'Food Handover History' }) {
       .catch(e => setError(e.message));
   }, []);
   return <div>
-    <h1 className="mb-4 text-2xl font-black">{title}</h1>
+    <h1 className="mb-4 leading-tight tracking-tight text-lg sm:text-xl lg:text-2xl font-bold">{title}</h1>
     {error && <p className="mb-3 text-red-600">{error}</p>}
-    <SignedTable rows={rows}/>
+    <SignedTable rows={rows} t={t}/>
   </div>;
 }
 
-function SignedTable({ rows, emptyMessage = 'No signed handovers recorded yet.' }) {
+function SignedTable({ rows, emptyMessage = 'No signed handovers recorded yet.', t=value=>value }) {
   if (!rows.length) return <p className="card p-4">{emptyMessage}</p>;
   return <div className="card overflow-auto"><table className="table min-w-[1050px]">
     <thead><tr><th>Type</th><th>Chain</th><th>Item / Menu</th><th>Input</th><th>Expected Output</th><th>Students / Per Student</th><th>Distributed / Variance</th><th>Stage</th><th>Sender signature</th><th>Receiver signature</th><th>Status</th></tr></thead>
     <tbody>{rows.map(row => <tr key={row.id}>
       <td><span className="rounded-full bg-sky-100 px-2 py-1 text-xs font-bold text-sky-800">Food</span></td>
       <td>#{row.chain_root_id || row.id}</td>
-      <td>{row.item_name}<div className="text-xs text-slate-500">{formatMenuReference(row)}</div></td>
+      <td>{row.item_name}<div className="text-xs text-slate-500">{formatMenuReference(row,t)}</div></td>
       <td>{row.quantity} {row.unit}</td>
       <td>{row.output_quantity??'—'} {row.output_unit?.replaceAll('_',' ')||''}</td>
       <td>{row.student_count||0} / {row.per_student||'—'}</td>
@@ -595,7 +589,7 @@ export function LeaderWasteLog() {
       await load();
     } catch (e) { setMessage(e.message); }
   };
-  return <div><h1 className="mb-4 text-2xl font-black">Daily Served Portions &amp; Food Waste</h1>
+  return <div><h1 className="mb-4 leading-tight tracking-tight text-lg sm:text-xl lg:text-2xl font-bold">Daily Served Portions &amp; Food Waste</h1>
     <form className="card mb-5 grid gap-3 p-5 md:grid-cols-5" onSubmit={submit}>
       <input className="field" type="date" required value={form.log_date} onChange={e => setForm({ ...form, log_date: e.target.value })}/>
       <select className="field" value={form.meal_type} onChange={e => setForm({ ...form, meal_type: e.target.value })}><option>breakfast</option><option>lunch</option><option>dinner</option></select>

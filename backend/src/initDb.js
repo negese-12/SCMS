@@ -37,6 +37,33 @@ export async function initDb() {
         END IF;
       END $$;
     `);
+    await client.query(`
+      DO $$
+      DECLARE fk RECORD;
+      BEGIN
+        FOR fk IN
+          SELECT conname FROM pg_constraint
+          WHERE conrelid='meal_logs'::regclass AND contype='f'
+            AND pg_get_constraintdef(oid) LIKE '%REFERENCES students(student_id)%'
+        LOOP
+          EXECUTE format('ALTER TABLE meal_logs DROP CONSTRAINT %I', fk.conname);
+        END LOOP;
+        ALTER TABLE meal_logs ADD CONSTRAINT meal_logs_student_id_fkey
+          FOREIGN KEY (student_id) REFERENCES students(student_id)
+          ON UPDATE CASCADE ON DELETE CASCADE;
+
+        FOR fk IN
+          SELECT conname FROM pg_constraint
+          WHERE conrelid='feedbacks'::regclass AND contype='f'
+            AND pg_get_constraintdef(oid) LIKE '%REFERENCES students(student_id)%'
+        LOOP
+          EXECUTE format('ALTER TABLE feedbacks DROP CONSTRAINT %I', fk.conname);
+        END LOOP;
+        ALTER TABLE feedbacks ADD CONSTRAINT feedbacks_student_id_fkey
+          FOREIGN KEY (student_id) REFERENCES students(student_id)
+          ON UPDATE CASCADE ON DELETE CASCADE;
+      END $$;
+    `);
 
     await client.query(`
       UPDATE users SET status='active'

@@ -57,6 +57,46 @@ const resetCompleteLimiter = rateLimit({
 });
 const upload = multer({ dest: uploadsDir, limits: { fileSize: 5 * 1024 * 1024 } });
 const isActiveStatus = status => typeof status === 'string' && status.trim().toLowerCase() === 'active';
+const isoDateString = value => {
+  if (typeof value === 'string') return value.slice(0, 10);
+  if (value instanceof Date && !Number.isNaN(value.getTime())) return value.toISOString().slice(0, 10);
+  return '';
+};
+const addisAbabaNow = now => {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Africa/Addis_Ababa',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23'
+    }).formatToParts(now).filter(part => part.type !== 'literal').map(part => [part.type, part.value])
+  );
+  return {
+    date: `${parts.year}-${parts.month}-${parts.day}`,
+    time: `${parts.hour}:${parts.minute}`
+  };
+};
+const effectiveStudentStatus = (student, now = new Date()) => {
+  // The stored status is the configured deactivation; derive the current status
+  // from the Ethiopia date/time so the same schedule applies to all gate checks.
+  if (student.status !== 'inactive') return 'active';
+  const fromDate = isoDateString(student.status_from_date);
+  const toDate = isoDateString(student.status_to_date);
+  if (!fromDate || !toDate) return 'inactive';
+  const current = addisAbabaNow(now);
+  if (current.date < fromDate || current.date > toDate) return 'active';
+  const startTime = typeof student.status_start_time === 'string'
+    ? student.status_start_time.slice(0, 5) : '';
+  const endTime = typeof student.status_end_time === 'string'
+    ? student.status_end_time.slice(0, 5) : '';
+  if (!startTime || !endTime) return 'inactive';
+  if (startTime <= endTime)
+    return current.time >= startTime && current.time <= endTime ? 'inactive' : 'active';
+  return current.time >= startTime || current.time <= endTime ? 'inactive' : 'active';
+};
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const adminResetContactMessage = 'Please contact your System Administrator to reset your password.';
 const workerRoleTeams={head_cooker:'cooker',cooker:'cooker',bread_maker:'bread_maker',azegaj:'azegaj',server:'server'};
@@ -618,7 +658,7 @@ app.post('/api/public/contact', async (req, res) => {
 
 // Admin users and account management
 app.get(['/api/admin/users','/api/users'], auth(['admin']), async (_req,res) => {
-  const {rows}=await pool.query('SELECT id,username,first_name,last_name,full_name,email,role,team_group,student_id,status,must_change_password,created_at FROM users ORDER BY id');
+  const {rows}=await pool.query('SELECT id,username,first_name,last_name,full_name,email,phone,avatar_url,role,team_group,student_id,status,must_change_password,created_at FROM users ORDER BY id');
   res.json(rows);
 });
 app.patch('/api/users/:id/status', auth(['admin']), async (req,res) => {
@@ -632,26 +672,47 @@ app.patch('/api/users/:id/status', auth(['admin']), async (req,res) => {
   );
   res.json(rows[0]);
 });
-app.post('/api/admin/users', auth(['admin']), async (req,res) => {
-  const {username,role,team_group,student_id}=req.body;
+app.post('/api/admin/users', auth(['admin']), upload.single('photo'), async (req,res) => {
+  const {username,role}=req.body;
+  const phone=typeof req.body?.phone==='string'?req.body.phone.trim():'';
   const email=typeof req.body?.email==='string'&&req.body.email.trim()?req.body.email.trim().toLowerCase():null;
   const nameParts=getNameParts(req.body);
-  if (typeof username!=='string'||!username.trim()||!nameParts||!role)
-    return res.status(400).json({error:'Username, first name, last name and role are required'});
-  if(!['admin','dean','manager','store_property','team_leader','server','checker','student'].includes(role))
+  const discardUploadedPhoto=()=>req.file?fs.promises.unlink(req.file.path):Promise.resolve();
+  if(!['admin','dean','manager','store_property'].includes(role)){
+    await discardUploadedPhoto();
     return res.status(400).json({error:'Invalid role'});
-  if(email&&!emailPattern.test(email))return res.status(400).json({error:'Enter a valid email address'});
-  if(role==='admin'&&!email)return res.status(400).json({error:'An email address is required for administrator accounts'});
-  if (role === 'team_leader' && !['cooker','server','bread_maker','azegaj'].includes(team_group))
-    return res.status(400).json({error:'A valid team group is required for team leaders'});
+  }
+  if(typeof username!=='string'||!username.trim()||!nameParts||!phone){
+    await discardUploadedPhoto();
+    return res.status(400).json({error:'Username, first name, last name, phone number and role are required'});
+  }
+  if(username.trim().length>100||nameParts.first_name.length>75||nameParts.last_name.length>75||phone.length>30){
+    await discardUploadedPhoto();
+    return res.status(400).json({error:'Username, names, and phone number exceed the allowed length'});
+  }
+  if(email&&(!emailPattern.test(email)||email.length>255)){
+    await discardUploadedPhoto();
+    return res.status(400).json({error:'Enter a valid email address'});
+  }
+  if(role==='admin'&&!email){
+    await discardUploadedPhoto();
+    return res.status(400).json({error:'An email address is required for administrator accounts'});
+  }
+  if(!req.file||!req.file.mimetype.startsWith('image/')){
+    await discardUploadedPhoto();
+    return res.status(400).json({error:'A profile photo is required and must be an image'});
+  }
   try {
     const hash=await bcrypt.hash('12345678',10);
     const fullName=fullNameFromParts(nameParts);
-    const {rows}=await pool.query(`INSERT INTO users(username,first_name,last_name,full_name,email,password_hash,role,team_group,student_id,must_change_password)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,true) RETURNING id,username,first_name,last_name,full_name,email,role,team_group,student_id,status,must_change_password`,
-      [username.trim(),nameParts.first_name,nameParts.last_name,fullName,email,hash,role,team_group||null,student_id||null]);
+    const avatarUrl='/uploads/'+req.file.filename;
+    const {rows}=await pool.query(`INSERT INTO users(username,first_name,last_name,full_name,email,phone,avatar_url,password_hash,role,must_change_password)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,true)
+      RETURNING id,username,first_name,last_name,full_name,email,phone,avatar_url,role,status,must_change_password`,
+      [username.trim(),nameParts.first_name,nameParts.last_name,fullName,email,phone,avatarUrl,hash,role]);
     res.status(201).json(rows[0]);
   } catch(e) {
+    await discardUploadedPhoto();
     if(e.code==='23505')return res.status(409).json({error:e.constraint==='users_email_unique'?'Email already exists':'Username already exists'});
     throw e;
   }
@@ -762,39 +823,115 @@ app.get('/api/admin/contact-messages', auth(['admin']), async (_req,res) => {
 app.get('/api/students', auth(['admin','manager','dean','server','student']), async (req,res) => {
   const q=(req.query.search||'').toString();
   const {rows}=await pool.query(`SELECT * FROM students WHERE $1::text='' OR full_name ILIKE '%'||$1::text||'%' OR student_id ILIKE '%'||$1::text||'%' OR department ILIKE '%'||$1::text||'%' ORDER BY full_name`,[q]);
-  res.json(rows);
+  res.json(rows.map(student=>({
+    ...student,
+    status:effectiveStudentStatus(student),
+    configured_status:student.status
+  })));
 });
 app.post('/api/students', auth(['admin']), upload.single('photo'), async (req,res) => {
   const {student_id,department,campus,card_uid}=req.body;
+  const faceDescriptor=req.body.face_descriptor;
   const nameParts=getNameParts(req.body);
   if(!student_id||!nameParts) return res.status(400).json({error:'Student ID, first name and last name are required'});
   if(card_uid!==undefined&&typeof card_uid!=='string')return res.status(400).json({error:'Card UID must be a string'});
   const normalizedCardUid=card_uid?.trim()||null;
+  let normalizedDescriptor=null;
+  if(faceDescriptor!==undefined){
+    try{
+      normalizedDescriptor=JSON.parse(faceDescriptor);
+      if(!Array.isArray(normalizedDescriptor)||normalizedDescriptor.length!==128
+        ||normalizedDescriptor.some(value=>typeof value!=='number'||!Number.isFinite(value)))
+        throw new Error('Invalid face descriptor');
+    }catch{
+      if(req.file)await fs.promises.unlink(req.file.path);
+      return res.status(400).json({error:'A valid face descriptor is required'});
+    }
+  }
   const fullName=fullNameFromParts(nameParts);
   const qr_code=`MAU-${student_id}`;
   try {
     const photo_path=req.file?'/uploads/'+req.file.filename:null;
-    const {rows}=await pool.query(`INSERT INTO students(student_id,first_name,last_name,full_name,department,campus,status,cafe_status,qr_code,card_uid,photo_path)
-      VALUES($1,$2,$3,$4,$5,$6,'active','cafe',$7,$8,$9) RETURNING *`,
-    [student_id,nameParts.first_name,nameParts.last_name,fullName,department,campus||'Tulu Awuliya',qr_code,normalizedCardUid,photo_path]);
+    const {rows}=await pool.query(`INSERT INTO students(student_id,first_name,last_name,full_name,department,campus,status,cafe_status,qr_code,card_uid,photo_path,face_descriptor)
+      VALUES($1,$2,$3,$4,$5,$6,'active','cafe',$7,$8,$9,$10) RETURNING *`,
+    [student_id,nameParts.first_name,nameParts.last_name,fullName,department,campus||'Tulu Awuliya',qr_code,normalizedCardUid,photo_path,
+      normalizedDescriptor?JSON.stringify(normalizedDescriptor):null]);
     res.status(201).json(rows[0]);
   } catch(e){if(e.code==='23505')return res.status(409).json({error:'Student ID, QR code, or card UID already exists'});throw e;}
 });
-app.patch('/api/students/:id', auth(['admin']), async (req,res) => {
-  const {card_uid}=req.body;
-  if(card_uid!==null&&typeof card_uid!=='string')return res.status(400).json({error:'Card UID must be a string or null'});
+app.patch('/api/students/:id', auth(['admin']), upload.single('photo'), async (req,res) => {
+  const discardUploadedPhoto=()=>req.file?fs.promises.unlink(req.file.path):Promise.resolve();
+  if(req.file&&!req.file.mimetype.startsWith('image/')){
+    await discardUploadedPhoto();
+    return res.status(400).json({error:'Student photo must be an image'});
+  }
+  const {student_id,department,card_uid}=req.body;
+  const faceDescriptor=req.body.face_descriptor;
+  const nameParts=getNameParts(req.body);
+  if(!nameParts||typeof student_id!=='string'||!student_id.trim()||typeof department!=='string'||!department.trim()){
+    await discardUploadedPhoto();
+    return res.status(400).json({error:'First name, last name, student ID and department are required'});
+  }
+  if(card_uid!==undefined&&card_uid!==null&&typeof card_uid!=='string'){
+    await discardUploadedPhoto();
+    return res.status(400).json({error:'Card UID must be a string or null'});
+  }
+  const normalizedStudentId=student_id.trim();
+  const normalizedDepartment=department.trim();
   const normalizedCardUid=typeof card_uid==='string'?card_uid.trim()||null:null;
+  let normalizedDescriptor=null;
+  if(faceDescriptor!==undefined){
+    try{
+      normalizedDescriptor=JSON.parse(faceDescriptor);
+      if(!Array.isArray(normalizedDescriptor)||normalizedDescriptor.length!==128
+        ||normalizedDescriptor.some(value=>typeof value!=='number'||!Number.isFinite(value)))
+        throw new Error('Invalid face descriptor');
+    }catch{
+      await discardUploadedPhoto();
+      return res.status(400).json({error:'A valid face descriptor is required'});
+    }
+  }
+  const nextPhoto=req.file?'/uploads/'+req.file.filename:null;
+  const fullName=fullNameFromParts(nameParts);
+  let student;
   try {
-    const {rows}=await pool.query(
-      'UPDATE students SET card_uid=$1::varchar WHERE student_id=$2::varchar RETURNING *',
-      [normalizedCardUid,req.params.id]
-    );
-    if(!rows[0])return res.status(404).json({error:'Student not found'});
-    res.json(rows[0]);
+    student=await withTransaction(async client=>{
+      const current=await client.query('SELECT student_id,photo_path FROM students WHERE student_id=$1::varchar',[req.params.id]);
+      if(!current.rows[0])return null;
+      const {rows}=await client.query(
+        `UPDATE students SET student_id=$1::varchar,first_name=$2::varchar,last_name=$3::varchar,
+         full_name=$4::varchar,department=$5::varchar,card_uid=$6::varchar,qr_code=$7::varchar,
+         photo_path=COALESCE($9::varchar,photo_path),
+         face_descriptor=CASE WHEN $10::boolean THEN $11::text ELSE face_descriptor END
+         WHERE student_id=$8::varchar RETURNING *`,
+        [normalizedStudentId,nameParts.first_name,nameParts.last_name,fullName,normalizedDepartment,
+          normalizedCardUid,`MAU-${normalizedStudentId}`,req.params.id,nextPhoto,
+          normalizedDescriptor!==null,normalizedDescriptor?JSON.stringify(normalizedDescriptor):null]
+      );
+      await client.query(
+        `UPDATE users SET first_name=$1::varchar,last_name=$2::varchar,full_name=$3::varchar,student_id=$4::varchar
+         WHERE role='student' AND (student_id=$5::varchar OR username=$5::varchar)`,
+        [nameParts.first_name,nameParts.last_name,fullName,normalizedStudentId,req.params.id]
+      );
+      return {student:rows[0],oldPhotoPath:current.rows[0].photo_path};
+    });
   } catch(error) {
-    if(error.code==='23505')return res.status(409).json({error:'That card UID is already assigned to another student'});
+    await discardUploadedPhoto();
+    if(error.code==='23505') {
+      if(error.constraint==='students_card_uid_unique')return res.status(409).json({error:'That card UID is already assigned to another student'});
+      if(error.constraint==='students_pkey')return res.status(409).json({error:'That student ID already exists'});
+      return res.status(409).json({error:'Student ID, QR code, or card UID already exists'});
+    }
     throw error;
   }
+  if(!student)return res.status(404).json({error:'Student not found'});
+  if(nextPhoto&&student.oldPhotoPath&&student.oldPhotoPath!==nextPhoto){
+    const oldPhotoPath=path.resolve(uploadsDir,path.basename(student.oldPhotoPath));
+    await fs.promises.unlink(oldPhotoPath).catch(error=>{
+      if(error.code!=='ENOENT')console.error('Failed to remove old student photo:',error);
+    });
+  }
+  res.json(student.student);
 });
 app.post('/api/students/import', auth(['admin']), upload.single('file'), async (req,res) => {
   if(!req.file) return res.status(400).json({error:'CSV file is required'});
@@ -818,27 +955,42 @@ app.post('/api/students/import', auth(['admin']), upload.single('file'), async (
   }
 });
 app.patch('/api/students/:id/status', auth(['admin']), async (req,res) => {
-  const {status,reason,note}=req.body;
+  const {status,reason,note,fromDate,toDate,startTime,endTime,schedule}=req.body;
   if(!['active','inactive'].includes(status))return res.status(400).json({error:'Status must be active or inactive'});
   const reasonText=typeof reason==='string'?reason.trim(): '';
   const noteText=typeof note==='string'?note.trim(): '';
   if(status==='inactive'&&!reasonText)return res.status(400).json({error:'A deactivation reason is required'});
   if(status==='inactive'&&reasonText==='Other'&&!noteText)
     return res.status(400).json({error:'A custom reason is required when Other is selected'});
-  const allowedReasons=['Non-Cafe (Not using cafeteria)','Graduated / Completed','Withdrawal / Dropped Out','Campus Transfer','Card Lost / Damaged','Other'];
+  const allowedReasons=['Fasting','Medical / Leave','Card Issue','Non-Cafe (Not using cafeteria)','Graduated / Completed','Withdrawal / Dropped Out','Campus Transfer','Card Lost / Damaged','Other'];
   if(status==='inactive'&&!allowedReasons.includes(reasonText))
     return res.status(400).json({error:'Select a valid deactivation reason'});
+  const scheduleType=typeof schedule==='string'?schedule:'';
+  const validSchedule=['every_morning','specific','all_day'].includes(scheduleType);
+  const datePattern=/^\d{4}-\d{2}-\d{2}$/;
+  const timePattern=/^(?:[01]\d|2[0-3]):[0-5]\d$/;
+  if(status==='inactive'&&(!validSchedule||!datePattern.test(fromDate||'')||!datePattern.test(toDate||'')||fromDate>toDate))
+    return res.status(400).json({error:'Select a valid date range and schedule'});
+  if(status==='inactive'&&scheduleType!=='all_day'
+    &&(!timePattern.test(startTime||'')||!timePattern.test(endTime||'')))
+    return res.status(400).json({error:'Enter valid start and end times'});
+  const normalizedStart=scheduleType==='all_day'?null:startTime;
+  const normalizedEnd=scheduleType==='all_day'?null:endTime;
   const student=await withTransaction(async client=>{
     const {rows}=await client.query(`UPDATE students SET status=$1,status_reason=$2,status_note=$3,
-      status_changed_at=CURRENT_TIMESTAMP,status_changed_by=$4 WHERE student_id=$5
-      RETURNING *,(SELECT full_name FROM users WHERE id=$4) status_changed_by_name`,
-    [status,status==='inactive'?reasonText:null,status==='inactive'?noteText:(noteText||null),req.user.id,req.params.id]);
+      status_schedule=$4,status_from_date=$5,status_to_date=$6,status_start_time=$7,status_end_time=$8,
+      status_changed_at=CURRENT_TIMESTAMP,status_changed_by=$9 WHERE student_id=$10
+      RETURNING *,(SELECT full_name FROM users WHERE id=$9) status_changed_by_name`,
+    [status,status==='inactive'?reasonText:null,status==='inactive'?noteText:(noteText||null),
+      status==='inactive'?scheduleType:null,status==='inactive'?fromDate:null,status==='inactive'?toDate:null,
+      status==='inactive'?normalizedStart:null,status==='inactive'?normalizedEnd:null,
+      req.user.id,req.params.id]);
     if(!rows[0])return null;
-    await client.query("UPDATE users SET status=$1 WHERE role='student' AND (student_id=$2 OR username=$2)",[status,req.params.id]);
+    await client.query("UPDATE users SET status='active' WHERE role='student' AND (student_id=$1 OR username=$1)",[req.params.id]);
     return rows[0];
   });
   if(!student)return res.status(404).json({error:'Student not found'});
-  res.json(student);
+  res.json({...student,status:effectiveStudentStatus(student),configured_status:student.status});
 });
 
 // Workers
@@ -848,15 +1000,50 @@ app.get('/api/workers', auth(['admin','manager','dean','team_leader']), async (r
   sql+=' ORDER BY full_name';
   const {rows}=await pool.query(sql,params); res.json(rows);
 });
-app.post('/api/workers', auth(['admin']), async (req,res) => {
+app.post('/api/workers', auth(['admin']), upload.single('photo'), async (req,res) => {
   const {team_group,phone}=req.body;
   const nameParts=getNameParts(req.body);
-  if(!nameParts)return res.status(400).json({error:'First name and last name are required'});
-  if(!Object.prototype.hasOwnProperty.call(defaultWorkerRoleByTeam,team_group))
+  const discardUploadedPhoto=()=>req.file?fs.promises.unlink(req.file.path):Promise.resolve();
+  if(req.file&&!req.file.mimetype.startsWith('image/')){
+    await discardUploadedPhoto();
+    return res.status(400).json({error:'Worker photo must be an image'});
+  }
+  if(!nameParts){
+    await discardUploadedPhoto();
+    return res.status(400).json({error:'First name and last name are required'});
+  }
+  if(!Object.prototype.hasOwnProperty.call(defaultWorkerRoleByTeam,team_group)){
+    await discardUploadedPhoto();
     return res.status(400).json({error:'A valid assigned team is required'});
+  }
+  let faceDescriptor=null;
+  if(req.body.face_descriptor!==undefined){
+    try{
+      faceDescriptor=JSON.parse(req.body.face_descriptor);
+      if(!Array.isArray(faceDescriptor)||faceDescriptor.length!==128
+        ||faceDescriptor.some(value=>typeof value!=='number'||!Number.isFinite(value)))
+        throw new Error('Invalid face descriptor');
+    }catch{
+      await discardUploadedPhoto();
+      return res.status(400).json({error:'A valid face descriptor is required'});
+    }
+  }
+  if(req.file&&!faceDescriptor){
+    await discardUploadedPhoto();
+    return res.status(400).json({error:'A face descriptor is required with the worker photo'});
+  }
   const worker_role=defaultWorkerRoleByTeam[team_group];
-  const {rows}=await pool.query(`INSERT INTO workers(first_name,last_name,full_name,worker_role,team_group,is_leader,workstation,phone) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-    [nameParts.first_name,nameParts.last_name,fullNameFromParts(nameParts),worker_role,team_group,false,null,phone||null]); res.status(201).json(rows[0]);
+  try{
+    const photoPath=req.file?'/uploads/'+req.file.filename:null;
+    const {rows}=await pool.query(`INSERT INTO workers(first_name,last_name,full_name,worker_role,team_group,is_leader,workstation,phone,photo_path,face_descriptor)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+      [nameParts.first_name,nameParts.last_name,fullNameFromParts(nameParts),worker_role,team_group,false,null,phone||null,
+        photoPath,faceDescriptor?JSON.stringify(faceDescriptor):null]);
+    res.status(201).json(rows[0]);
+  }catch(error){
+    await discardUploadedPhoto();
+    throw error;
+  }
 });
 app.patch('/api/workers/:id', auth(['admin']), async (req,res) => {
   const {worker_role,team_group,is_leader,phone}=req.body;
@@ -907,6 +1094,48 @@ app.patch('/api/workers/:id', auth(['admin']), async (req,res) => {
   });
   res.json({worker:result.worker,replaced_leader:result.replacedLeader});
 });
+app.patch('/api/workers/:id/face', auth(['admin']), upload.single('photo'), async (req,res)=>{
+  const discardUploadedPhoto=()=>req.file?fs.promises.unlink(req.file.path):Promise.resolve();
+  if(!req.file||!req.file.mimetype.startsWith('image/')){
+    await discardUploadedPhoto();
+    return res.status(400).json({error:'A worker photo is required'});
+  }
+  let faceDescriptor;
+  try{
+    faceDescriptor=JSON.parse(req.body.face_descriptor);
+    if(!Array.isArray(faceDescriptor)||faceDescriptor.length!==128
+      ||faceDescriptor.some(value=>typeof value!=='number'||!Number.isFinite(value)))
+      throw new Error('Invalid face descriptor');
+  }catch{
+    await discardUploadedPhoto();
+    return res.status(400).json({error:'A valid face descriptor is required'});
+  }
+  try{
+    const current=await pool.query('SELECT photo_path FROM workers WHERE id=$1',[req.params.id]);
+    if(!current.rows[0]){
+      await discardUploadedPhoto();
+      return res.status(404).json({error:'Worker not found'});
+    }
+    const photoPath='/uploads/'+req.file.filename;
+    const {rows}=await pool.query(`UPDATE workers SET photo_path=$1,face_descriptor=$2
+      WHERE id=$3 RETURNING *`,[photoPath,JSON.stringify(faceDescriptor),req.params.id]);
+    if(!rows[0]){
+      await discardUploadedPhoto();
+      return res.status(404).json({error:'Worker not found'});
+    }
+    const oldPhotoPath=current.rows[0].photo_path;
+    if(oldPhotoPath?.startsWith('/uploads/')&&oldPhotoPath!==photoPath){
+      const oldFilePath=path.resolve(uploadsDir,path.basename(oldPhotoPath));
+      await fs.promises.unlink(oldFilePath).catch(error=>{
+        if(error.code!=='ENOENT')console.error('Failed to remove old worker photo:',error);
+      });
+    }
+    res.json(rows[0]);
+  }catch(error){
+    await discardUploadedPhoto();
+    throw error;
+  }
+});
 app.patch('/api/leader/workers/:id/workstation', auth(['team_leader']), async (req,res) => {
   if(req.user.team_group!=='server')
     return res.status(403).json({error:'Only the Server Team Leader can assign Server workstations'});
@@ -921,7 +1150,16 @@ app.patch('/api/leader/workers/:id/workstation', auth(['team_leader']), async (r
   if(!rows[0])return res.status(404).json({error:'Server Team worker not found'});
   res.json(rows[0]);
 });
-app.delete('/api/workers/:id', auth(['admin']), async (req,res)=>{await pool.query('DELETE FROM workers WHERE id=$1',[req.params.id]);res.status(204).end();});
+app.delete('/api/workers/:id', auth(['admin']), async (req,res)=>{
+  const {rows}=await pool.query('DELETE FROM workers WHERE id=$1 RETURNING photo_path',[req.params.id]);
+  const photoPath=rows[0]?.photo_path;
+  if(photoPath?.startsWith('/uploads/')){
+    await fs.promises.unlink(path.resolve(uploadsDir,path.basename(photoPath))).catch(error=>{
+      if(error.code!=='ENOENT')console.error('Failed to remove deleted worker photo:',error);
+    });
+  }
+  res.status(204).end();
+});
 
 // Menus, stock, assets and attendance
 app.get('/api/menus', async (_req,res)=>{const {rows}=await pool.query(`SELECT id,day_of_week,meal_type,dish_name,description
@@ -1093,9 +1331,39 @@ app.get('/api/attendance', auth(['manager','dean','team_leader']), async (req,re
 });
 app.post('/api/attendance', auth(['team_leader','manager','admin']), async (req,res)=>{
   const {worker_id,shift,status,work_date}=req.body;
+  const faceScan=req.body.attendance_mode==='face_scan';
+  if(!Number.isSafeInteger(Number(worker_id))||Number(worker_id)<=0)
+    return res.status(400).json({error:'A valid worker is required'});
+  if(!['morning','afternoon','evening'].includes(shift))
+    return res.status(400).json({error:'A valid shift is required'});
+  if(!faceScan&&!['present','late','absent'].includes(status))
+    return res.status(400).json({error:'A valid attendance status is required'});
+  const {rows:workerRows}=await pool.query('SELECT id,team_group FROM workers WHERE id=$1',[worker_id]);
+  if(!workerRows[0])return res.status(404).json({error:'Worker not found'});
+  if(req.user.role==='team_leader'&&workerRows[0].team_group!==req.user.team_group)
+    return res.status(403).json({error:'You can only mark attendance for workers in your team'});
+  let attendanceStatus=status;
+  let attendanceDate=work_date||new Date().toISOString().slice(0,10);
+  if(faceScan){
+    const localNow=addisAbabaNow(new Date());
+    const shiftCutoff={morning:'08:00',afternoon:'12:00'}[shift];
+    attendanceStatus=shiftCutoff&&localNow.time>=shiftCutoff?'late':'present';
+    attendanceDate=localNow.date;
+  }
+  if(faceScan){
+    const {rows}=await pool.query(`INSERT INTO worker_attendance(worker_id,work_date,shift,status) VALUES($1,$2,$3,$4)
+      ON CONFLICT(worker_id,work_date,shift) DO NOTHING RETURNING *`,
+      [worker_id,attendanceDate,shift,attendanceStatus]);
+    if(rows[0])return res.status(201).json({...rows[0],duplicate:false});
+    const existing=await pool.query(
+      'SELECT * FROM worker_attendance WHERE worker_id=$1 AND work_date=$2 AND shift=$3',
+      [worker_id,attendanceDate,shift]
+    );
+    return res.json({...existing.rows[0],duplicate:true});
+  }
   const {rows}=await pool.query(`INSERT INTO worker_attendance(worker_id,work_date,shift,status) VALUES($1,$2,$3,$4)
     ON CONFLICT(worker_id,work_date,shift) DO UPDATE SET status=EXCLUDED.status RETURNING *`,
-    [worker_id,work_date||new Date().toISOString().slice(0,10),shift,status]);res.status(201).json(rows[0]);
+    [worker_id,attendanceDate,shift,status]);res.status(201).json(rows[0]);
 });
 app.get('/api/handovers', auth(['team_leader','manager','store_property','dean']), async (_req,res)=>{
   const {rows}=await pool.query('SELECT * FROM material_handovers ORDER BY handover_date DESC,created_at DESC');res.json(rows);
@@ -1163,10 +1431,10 @@ app.post('/api/team-assets/:id/accept', auth(['team_leader']), async (req,res)=>
   res.json(result);
 });
 app.post('/api/signed-handovers/issue', auth(['store_property','admin']), async (req,res)=>{
-  const {food_item_id,quantity,menu_id,needs_preparation,target_group,notes}=req.body;
+  const {food_item_id,quantity,needs_preparation,target_group,notes}=req.body;
   const qty=Number(quantity);
-  if(!food_item_id||!Number.isFinite(qty)||qty<=0||!menu_id)
-    return res.status(400).json({error:'Item, positive quantity and menu reference are required'});
+  if(!food_item_id||!Number.isFinite(qty)||qty<=0)
+    return res.status(400).json({error:'Item and positive quantity are required'});
   const needsPrep=needs_preparation===true||needs_preparation==='true';
   const destination=needsPrep?'azegaj':target_group;
   if((needsPrep&&destination!=='azegaj')||(!needsPrep&&!['cooker','bread_maker'].includes(destination)))
@@ -1177,12 +1445,9 @@ app.post('/api/signed-handovers/issue', auth(['store_property','admin']), async 
     if(!itemResult.rowCount)throw httpError(404,'Food item not found');
     const item=itemResult.rows[0];
     if(Number(item.quantity)<qty)throw httpError(409,'Insufficient stock');
-    const menuResult=await client.query('SELECT id,menu_date,day_of_week,meal_type,dish_name FROM daily_menus WHERE id=$1 AND is_current=TRUE',[menu_id]);
-    if(!menuResult.rowCount)throw httpError(404,'Menu reference not found');
-    const menu=menuResult.rows[0];
     const stage=destination==='azegaj'?'store_to_azegaj':destination==='cooker'?'store_to_cooker':'store_to_bread';
     const category=needsPrep?'raw_needs_prep':'ready_ingredient';
-    const menuReference=`${menu.day_of_week} · ${menu.meal_type} · ${menu.dish_name}`;
+    const menuReference='Weekly menu plan';
     const studentCount=Number(req.body.student_count||0);
     const conversion=await getConversion(client,item.item_name);
     const calculation=calculateFoodOutput(qty,item.unit,conversion.conversion_factor,studentCount);
@@ -1190,7 +1455,7 @@ app.post('/api/signed-handovers/issue', auth(['store_property','admin']), async 
     await client.query(
       `INSERT INTO food_stock_logs(food_item_id,movement_type,quantity,meal_type,issued_to,notes)
        VALUES($1,'OUT',$2,$3,$4,$5)`,
-      [item.id,qty,menu.meal_type,destination,notes||`Menu: ${menuReference}`]
+      [item.id,qty,'general',destination,notes||menuReference]
     );
     const inserted=await client.query(
       `INSERT INTO signed_handovers
@@ -1200,7 +1465,7 @@ app.post('/api/signed-handovers/issue', auth(['store_property','admin']), async 
        VALUES($1,$2,$3,$4,'store',$5,$6,$7,$8,'pending_signature',$9,$10,CURRENT_TIMESTAMP,$9,$10,CURRENT_TIMESTAMP,$11,
          $2,$3,$12,$13,$14,$15,$16,'not_started')
        RETURNING *`,
-      [item.item_name,qty,item.unit,stage,destination,category,menu.id,menuReference,req.user.id,req.user.full_name,notes||null,
+      [item.item_name,qty,item.unit,stage,destination,category,null,menuReference,req.user.id,req.user.full_name,notes||null,
         calculation.outputQuantity,conversion.output_unit,conversion.conversion_factor,studentCount,calculation.perStudent]
     );
     const row=inserted.rows[0];
@@ -1334,7 +1599,8 @@ app.post(['/api/checker/verify','/api/meal-verify','/api/gate/device-verify'], a
     );
     const student=rows[0];
     if(!student)return {kind:'not_found'};
-    if(student.status!=='active')return {kind:'inactive',student};
+    const effectiveStatus=effectiveStudentStatus(student);
+    if(effectiveStatus!=='active')return {kind:'inactive',student:{...student,status:effectiveStatus,configured_status:student.status}};
     if(student.cafe_status==='non_cafe')return {kind:'non_cafe',student};
     const inserted=await client.query(
       `INSERT INTO meal_logs(student_id,meal_type,meal_date,verified_by)

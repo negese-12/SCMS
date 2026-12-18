@@ -66,7 +66,7 @@ export default function PortalLayout({base,title,links,children}){
   const location=useLocation();
   const [popover,setPopover]=useState(null);
   const [mobileMenuOpen,setMobileMenuOpen]=useState(false);
-  const [isMobile,setIsMobile]=useState(()=>window.matchMedia('(max-width: 767px)').matches);
+  const [isCompactViewport,setIsCompactViewport]=useState(()=>window.matchMedia('(max-width: 1023px)').matches);
   const mobileMenuButton=useRef(null);
   const [modal,setModal]=useState(null);
   const [theme,setTheme]=useState(()=>localStorage.getItem('scms_theme')||user.theme_preference||'bright');
@@ -94,9 +94,9 @@ export default function PortalLayout({base,title,links,children}){
   const updateLanguage=value=>{setLanguage(value);setPopover(null)};
   useEffect(()=>{document.documentElement.dataset.theme=theme;localStorage.setItem('scms_theme',theme)},[theme]);
   useEffect(()=>{
-    const mediaQuery=window.matchMedia('(max-width: 767px)');
+    const mediaQuery=window.matchMedia('(max-width: 1023px)');
     const updateViewport=event=>{
-      setIsMobile(event.matches);
+      setIsCompactViewport(event.matches);
       if(!event.matches)setMobileMenuOpen(false);
     };
     mediaQuery.addEventListener('change',updateViewport);
@@ -221,9 +221,9 @@ export default function PortalLayout({base,title,links,children}){
     finally{setProfileSaving(false);}
   };
 
-  return <div className="min-h-screen overflow-x-hidden bg-[#eef4f8]" data-theme={theme}>
-    <header className="fixed left-0 right-0 top-0 z-40 flex h-[76px] items-center justify-between gap-2 bg-[#0E7CC2] px-2 text-white sm:px-5">
-      <div className="flex min-w-0 items-center gap-2 md:gap-3">
+  return <div className="flex min-h-screen min-w-0 w-full max-w-full flex-col overflow-x-hidden bg-slate-50 dark:bg-slate-900" data-theme={theme}>
+    <header className="fixed inset-x-0 top-0 z-40 flex h-[76px] items-center justify-between gap-2 border-b border-white/15 bg-[#0E7CC2] px-3 text-white shadow-sm shadow-slate-950/10 sm:px-5 lg:gap-4">
+      <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3 lg:flex-none">
         <button
           ref={mobileMenuButton}
           type="button"
@@ -231,19 +231,22 @@ export default function PortalLayout({base,title,links,children}){
           aria-expanded={mobileMenuOpen}
           aria-controls="portal-sidebar"
           onClick={()=>setMobileMenuOpen(open=>!open)}
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white text-[#0b64a0] shadow-sm md:hidden"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white text-[#0b64a0] shadow-sm dark:bg-slate-100 dark:text-sky-800 lg:hidden"
         >
           {mobileMenuOpen
             ? <span aria-hidden="true" className="text-2xl font-black leading-none">×</span>
             : <span aria-hidden="true" className="text-2xl font-black leading-none">☰</span>}
         </button>
-        <UniversityLogo className="hidden h-10 w-10 md:block"/>
-        <div className="min-w-0 max-w-[92px] md:max-w-none"><div className="truncate text-[13px] font-bold leading-tight md:text-lg">{t('Mekdela Amba University')}</div><div className="truncate text-[11px] opacity-90 md:text-xs">{t(title)}</div></div>
+        <UniversityLogo className="hidden h-10 w-10 lg:block"/>
+        <div className="min-w-0 max-w-[min(46vw,320px)] lg:max-w-[360px] xl:max-w-none">
+          <div className="truncate text-xs font-semibold leading-tight tracking-tight sm:text-sm lg:text-base">{t('Mekdela Amba University')}</div>
+          <div className="truncate text-[11px] font-medium leading-tight text-white/80 sm:text-xs lg:text-sm">{t(title)}</div>
+        </div>
       </div>
-      <div className="flex shrink-0 items-center gap-1 md:gap-3">
+      <div className="flex shrink-0 items-center gap-1 sm:gap-2 lg:gap-3">
         <div className="relative">
-          <button type="button" onClick={()=>setPopover(popover==='language'?null:'language')} aria-expanded={popover==='language'} className="flex items-center gap-2 rounded-full border border-white/30 bg-white/10 px-2 py-2 text-sm hover:bg-white/20 md:px-3">
-            <Icon name="globe" className="h-4 w-4"/><span className="hidden md:inline">{language==='am'?'ET አማርኛ':'GB English'}</span><Icon name="chevron" className="hidden h-4 w-4 md:block" strokeWidth={3}/>
+          <button type="button" onClick={()=>setPopover(popover==='language'?null:'language')} aria-expanded={popover==='language'} className="flex items-center gap-1.5 rounded-full border border-white/30 bg-white/10 px-2 py-2 text-sm hover:bg-white/20 sm:gap-2 sm:px-3">
+            <Icon name="globe" className="h-4 w-4"/><span className="hidden lg:inline">{language==='am'?'ET አማርኛ':'GB English'}</span><Icon name="chevron" className="hidden h-4 w-4 lg:block" strokeWidth={3}/>
           </button>
           {popover==='language'&&<div className="absolute right-0 z-50 mt-2 w-52 rounded-xl border border-slate-200 bg-white p-2 text-slate-800 shadow-xl">
             <button type="button" onClick={()=>updateLanguage('en')} className="block w-full rounded-lg px-3 py-2 text-left hover:bg-slate-100">🇬🇧 {t('English')}</button>
@@ -251,19 +254,19 @@ export default function PortalLayout({base,title,links,children}){
           </div>}
         </div>
         <div className="relative">
-          <button type="button" aria-label={t('Notifications')} aria-expanded={popover==='notifications'} onClick={()=>setPopover(popover==='notifications'?null:'notifications')} className="hidden h-10 w-10 items-center justify-center rounded-full text-white hover:bg-white/15 md:flex">
+          <button type="button" aria-label={t('Notifications')} aria-expanded={popover==='notifications'} onClick={()=>setPopover(popover==='notifications'?null:'notifications')} className="hidden h-10 w-10 items-center justify-center rounded-full text-white hover:bg-white/15 sm:flex">
             <Icon name="bell" className="h-5 w-5"/>
           </button>
           {popover==='notifications'&&<div className="absolute right-0 z-50 mt-2 w-72 rounded-2xl border border-slate-200 bg-white p-4 text-slate-800 shadow-xl">
-            <h2 className="font-bold">{t('Notifications')}</h2>
+            <h2 className="leading-tight tracking-tight text-base sm:text-lg lg:text-xl font-semibold">{t('Notifications')}</h2>
             {newLoginAlert?<p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm font-semibold text-amber-800">በሌላ Chrome / መሳሪያ ሲገባ ማሳወቂያ — {t('Your account was accessed from another session.')}</p>:<p className="mt-3 rounded-lg bg-slate-50 p-3 text-sm text-slate-600">{t("You're all caught up.")}</p>}
           </div>}
         </div>
         <div className="relative">
-          <button type="button" aria-label={t('Open profile menu')} aria-expanded={popover==='profile'} onClick={()=>setPopover(popover==='profile'?null:'profile')} className="flex max-w-[190px] items-center gap-1 rounded-full border border-white/40 bg-white/15 py-1 pl-1 pr-1 text-xs md:gap-2 md:pl-1.5 md:pr-4 md:text-sm">
+          <button type="button" aria-label={t('Open profile menu')} aria-expanded={popover==='profile'} onClick={()=>setPopover(popover==='profile'?null:'profile')} className="flex max-w-[44px] items-center gap-1 rounded-full border border-white/40 bg-white/15 py-1 pl-1 pr-1 text-xs sm:max-w-[48px] lg:max-w-[190px] lg:gap-2 lg:pl-1.5 lg:pr-4 lg:text-sm">
             <UserAvatar user={user}/>
-            <span className="hidden min-w-0 truncate md:inline">@{user.username}</span>
-            <Icon name="chevron" className={`hidden h-4 w-4 shrink-0 transition-transform md:block ${popover==='profile'?'rotate-180':''}`} strokeWidth={3}/>
+            <span className="hidden min-w-0 truncate lg:inline">@{user.username}</span>
+            <Icon name="chevron" className={`hidden h-4 w-4 shrink-0 transition-transform lg:block ${popover==='profile'?'rotate-180':''}`} strokeWidth={3}/>
           </button>
           {popover==='profile'&&<div className="absolute right-0 z-50 mt-2 w-64 rounded-2xl border border-slate-200 bg-white p-2 text-slate-800 shadow-xl">
             <div className="px-3 py-3">
@@ -281,36 +284,36 @@ export default function PortalLayout({base,title,links,children}){
         </div>
       </div>
     </header>
-    {mobileMenuOpen&&    <button type="button" aria-label={t('Close navigation menu')} className="fixed inset-x-0 bottom-0 top-[76px] z-40 bg-slate-950/60 md:hidden" onClick={closeMobileMenu}/>}
+    {mobileMenuOpen&&    <button type="button" aria-label={t('Close navigation menu')} className="fixed inset-x-0 bottom-0 top-[76px] z-40 bg-slate-950/60 lg:hidden" onClick={closeMobileMenu}/>}
     <aside
       id="portal-sidebar"
       aria-label={`${title} navigation`}
-      aria-hidden={isMobile&&!mobileMenuOpen}
-      inert={isMobile&&!mobileMenuOpen}
-      className={`fixed bottom-0 left-0 top-[76px] z-50 flex w-[min(85vw,300px)] flex-col overflow-y-auto bg-[linear-gradient(180deg,#1685c9,#0b64a0)] px-3 py-4 text-white transition-transform duration-300 ease-in-out md:w-[230px] md:translate-x-0 ${mobileMenuOpen?'translate-x-0':'-translate-x-full'}`}
+      aria-hidden={isCompactViewport&&!mobileMenuOpen}
+      inert={isCompactViewport&&!mobileMenuOpen}
+      className={`fixed bottom-0 left-0 top-[76px] z-50 flex w-[min(85vw,300px)] flex-col overflow-y-auto border-r border-white/15 bg-[linear-gradient(180deg,#1685c9,#0b64a0)] px-3 py-4 text-white shadow-lg shadow-slate-950/15 transition-transform duration-300 ease-in-out lg:w-[230px] lg:translate-x-0 ${mobileMenuOpen?'translate-x-0':'-translate-x-full'}`}
     >
-      <div className="mb-3 flex justify-end md:hidden">
+      <div className="mb-3 flex justify-end lg:hidden">
         <button type="button" aria-label={t('Close navigation menu')} onClick={closeMobileMenu} className="flex min-h-11 min-w-11 items-center justify-center rounded-lg bg-white/15 text-2xl font-black text-white">×</button>
       </div>
       <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto">{menuLinks.map(link=>{
         if(link.children){
           const expanded=expandedMenus.has(link.to)||link.children.some(child=>location.pathname===child.to);
           return <div key={link.to}>
-            <button type="button" title={t(link.title||link.label)} aria-expanded={expanded} onClick={()=>toggleMenu(link.to)} className={`flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2 text-left font-extrabold ${location.pathname.startsWith(link.to)?'bg-white/15 text-white':'text-white hover:bg-white/10'}`}>
+            <button type="button" title={t(link.title||link.label)} aria-expanded={expanded} onClick={()=>toggleMenu(link.to)} className={`flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-semibold leading-snug tracking-tight transition-colors ${location.pathname.startsWith(link.to)?'bg-white/15 text-white':'text-white hover:bg-white/10'}`}>
               {link.icon&&<Icon name={link.icon} className="h-4 w-4 shrink-0"/>}<span className="min-w-0 flex-1 break-words">{t(link.label)}</span><Icon name="chevron" className={`h-5 w-5 shrink-0 text-white transition-transform ${expanded?'rotate-180':''}`} strokeWidth={3}/>
             </button>
-            {expanded&&<div className="ml-4 mt-1 space-y-1 border-l border-white/25 pl-2">{link.children.map(child=><NavLink key={child.to} end to={child.to} title={t(child.title||child.label)} onClick={closeMobileMenu} className={({isActive})=>`flex min-h-11 items-center break-words rounded-lg px-3 py-2 text-sm font-extrabold no-underline ${isActive?'bg-white text-[#0b64a0]':'text-white hover:bg-white/10'}`}>{t(child.label)}</NavLink>)}</div>}
+            {expanded&&<div className="ml-4 mt-1 space-y-1 border-l border-white/25 pl-2">{link.children.map(child=><NavLink key={child.to} end to={child.to} title={t(child.title||child.label)} onClick={closeMobileMenu} className={({isActive})=>`flex min-h-11 items-center break-words rounded-lg px-3 py-2 text-sm font-semibold leading-snug tracking-tight transition-colors no-underline ${isActive?'bg-white text-[#0b64a0] dark:bg-slate-100 dark:text-sky-800':'text-white hover:bg-white/10'}`}>{t(child.label)}</NavLink>)}</div>}
           </div>;
         }
-        return <NavLink key={link.to} end={link.to===base} to={link.to} title={t(link.title||link.label)} onClick={closeMobileMenu} className={({isActive})=>`flex min-h-11 items-center gap-3 break-words rounded-lg px-3 py-2 font-extrabold no-underline ${isActive?'bg-white text-[#0b64a0]':'text-white'}`}>{link.icon&&<Icon name={link.icon} className="h-4 w-4 shrink-0"/>}<span className="min-w-0">{t(link.label)}</span></NavLink>;
+        return <NavLink key={link.to} end={link.to===base} to={link.to} title={t(link.title||link.label)} onClick={closeMobileMenu} className={({isActive})=>`flex min-h-11 items-center gap-3 break-words rounded-lg px-3 py-2 text-sm font-semibold leading-snug tracking-tight transition-colors no-underline ${isActive?'bg-white text-[#0b64a0] dark:bg-slate-100 dark:text-sky-800':'text-white'}`}>{link.icon&&<Icon name={link.icon} className="h-4 w-4 shrink-0"/>}<span className="min-w-0">{t(link.label)}</span></NavLink>;
       })}</nav>
-      <div className="mt-4 shrink-0 px-1 pt-2 text-center text-xs opacity-80">{t('Better Dining, Better Service, Stronger Campus')}</div>
+      <div className="mt-4 shrink-0 px-1 pt-2 text-center text-xs font-medium leading-relaxed tracking-wide text-white/80">{t('Better Dining, Better Service, Stronger Campus')}</div>
     </aside>
-    <main className="min-w-0 max-w-full overflow-x-hidden pt-[76px] md:ml-[230px]"><div className="min-w-0 p-4 sm:p-6">{children}</div></main>
+    <main className="min-w-0 max-w-full flex-1 overflow-x-hidden pt-[76px] lg:ml-[230px]"><div className="mx-auto w-full max-w-[1600px] min-w-0 p-3 text-sm leading-relaxed sm:p-5 sm:text-base lg:p-6 xl:p-8">{children}</div></main>
     {modal&&<div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/50 p-4" onClick={()=>setModal(null)}>
       <section role="dialog" aria-modal="true" className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 text-slate-800 shadow-2xl" onClick={event=>event.stopPropagation()}>
         {modal==='profile'?<>
-          <h2 className="text-xl font-bold">{t('Profile Details')}</h2>
+          <h2 className="leading-tight tracking-tight text-base sm:text-lg lg:text-xl font-semibold">{t('Profile Details')}</h2>
           <div className="mt-5 flex items-center gap-4">
             <span className="flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-full bg-slate-100 text-2xl font-bold text-[#0E7CC2]">
               {(profilePreview||user.avatar_url||user.photo_url||user.photo_path)?<img src={profilePreview||user.avatar_url||user.photo_url||user.photo_path} alt={`${user.full_name||user.username} profile photo`} className="h-full w-full object-cover"/>:<span>{(user.full_name||user.username||'?').trim().split(/\s+/).slice(0,2).map(part=>part[0]).join('').toUpperCase()}</span>}
@@ -336,18 +339,18 @@ export default function PortalLayout({base,title,links,children}){
           </>}
           {!profileEditing&&<button type="button" className="btn btn-primary mt-5" onClick={()=>setProfileEditing(true)}>{t(user.role==='admin'&&!user.email?'Add Email':'Edit Profile')}</button>}
         </>:<>
-          <h2 className="text-xl font-bold">{t('Dashboard Settings')}</h2>
+          <h2 className="leading-tight tracking-tight text-base sm:text-lg lg:text-xl font-semibold">{t('Dashboard Settings')}</h2>
           <div className="mt-5 grid gap-4 sm:grid-cols-2">
             <label className="flex flex-col gap-2"><span className="text-sm font-semibold">{t('Language')}</span><select className="field" value={language} onChange={event=>updateLanguage(event.target.value)}><option value="en">{t('English')}</option><option value="am">አማርኛ</option></select></label>
             <label className="flex flex-col gap-2"><span className="text-sm font-semibold">{t('Theme')}</span><select className="field" value={theme} onChange={event=>updateTheme(event.target.value)}><option value="bright">{t('Light / Bright')}</option><option value="dark">{t('Dark')}</option></select></label>
           </div>
           <div className="mt-5 rounded-xl bg-slate-50 p-4">
-            <h3 className="mb-3 font-semibold">{t('Quick account preferences')}</h3>
+            <h3 className="mb-3 leading-snug tracking-tight text-sm sm:text-base lg:text-lg font-semibold">{t('Quick account preferences')}</h3>
             <dl className="space-y-2 text-sm"><div className="flex justify-between gap-4"><dt className="text-slate-500">{t('Role')}</dt><dd className="text-right font-medium"><RoleName role={user.role}/></dd></div><div className="flex justify-between gap-4"><dt className="text-slate-500">{t('Team Group')}</dt><dd className="font-medium">{user.team_group||t('Not assigned')}</dd></div><div className="flex justify-between gap-4"><dt className="text-slate-500">{t('Account Status')}</dt><dd className="font-medium capitalize">{t(user.status||'active')}</dd></div><div className="flex justify-between gap-4"><dt className="text-slate-500">{t('Password')}</dt><dd className="font-medium">{user.must_change_password?t('Change required'):t('Up to date')}</dd></div></dl>
           </div>
           <section className="mt-5 rounded-xl border border-slate-200 bg-white p-4" aria-labelledby="active-sessions-title">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h3 id="active-sessions-title" className="font-semibold">{t('Active Sessions')}</h3>
+              <h3 id="active-sessions-title" className="leading-snug tracking-tight text-sm sm:text-base lg:text-lg font-semibold">{t('Active Sessions')}</h3>
               {sessions.length>1&&<button type="button" onClick={revokeOtherSessions} className="text-sm font-semibold text-red-600 hover:underline">{t('Logout Other Sessions')}</button>}
             </div>
             <p className="mt-1 text-xs text-slate-500">{t('New login from another Chrome/device is shown as a security alert.')}</p>

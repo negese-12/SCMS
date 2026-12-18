@@ -115,7 +115,7 @@ export default function ContactPage({ onSubmit }) {
         </article>)}
 
         <article className="relative isolate flex h-40 overflow-hidden rounded-xl bg-slate-800 p-5 text-white">
-          <div className="absolute inset-0 -z-10 bg-cover bg-center" style={{ backgroundImage: "linear-gradient(to top, rgba(15,23,42,0.9), rgba(15,23,42,0.05)), url('/campus1.jpg'), linear-gradient(135deg, #0B7EC8, #1E3A8A)" }} />
+          <div className="absolute inset-0 -z-10 bg-[image:linear-gradient(to_top,rgba(15,23,42,0.9),rgba(15,23,42,0.05)),linear-gradient(135deg,#0B7EC8,#1E3A8A)]" />
           <div className="mt-auto">
             <p className="text-xs font-bold tracking-[0.16em] text-sky-200">INSTITUTION</p>
             <h2 className="mt-1 text-lg font-bold">Mekdela Amba University</h2>

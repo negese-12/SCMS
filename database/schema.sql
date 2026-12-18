@@ -1,7 +1,7 @@
 CREATE TABLE IF NOT EXISTS users (
   id SERIAL PRIMARY KEY, username VARCHAR(100) UNIQUE NOT NULL,
   first_name VARCHAR(75) NOT NULL DEFAULT '', last_name VARCHAR(75) NOT NULL DEFAULT '',
-  full_name VARCHAR(150) NOT NULL, email VARCHAR(255) NULL,
+  full_name VARCHAR(150) NOT NULL, email VARCHAR(255) NULL, phone VARCHAR(30) NULL,
   password_hash TEXT NOT NULL, role VARCHAR(30) CHECK (role IN ('admin','dean','manager','store_property','team_leader','server','checker','student')) NOT NULL,
   team_group VARCHAR(30) CHECK (team_group IN ('cooker','server','bread_maker','azegaj')) NULL,
   student_id VARCHAR(50) NULL, status VARCHAR(20) CHECK (status IN ('active','inactive')) DEFAULT 'active',
@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS users (
 ALTER TABLE users ADD COLUMN IF NOT EXISTS first_name VARCHAR(75) NOT NULL DEFAULT '';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS last_name VARCHAR(75) NOT NULL DEFAULT '';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS email VARCHAR(255);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS phone VARCHAR(30);
 CREATE UNIQUE INDEX IF NOT EXISTS users_email_unique
   ON users(LOWER(BTRIM(email))) WHERE email IS NOT NULL AND BTRIM(email)<>'';
 UPDATE users SET
@@ -65,6 +66,11 @@ CREATE TABLE IF NOT EXISTS students (
   status VARCHAR(20) DEFAULT 'active',
   status_reason VARCHAR(200) NULL,
   status_note TEXT NULL,
+  status_schedule VARCHAR(30) NULL,
+  status_from_date DATE NULL,
+  status_to_date DATE NULL,
+  status_start_time TIME NULL,
+  status_end_time TIME NULL,
   status_changed_at TIMESTAMP NULL,
   status_changed_by INT NULL REFERENCES users(id),
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -78,12 +84,17 @@ WHERE first_name='' AND last_name='';
 ALTER TABLE students ADD COLUMN IF NOT EXISTS card_uid VARCHAR(100);
 ALTER TABLE students ADD COLUMN IF NOT EXISTS status_reason VARCHAR(200);
 ALTER TABLE students ADD COLUMN IF NOT EXISTS status_note TEXT;
+ALTER TABLE students ADD COLUMN IF NOT EXISTS status_schedule VARCHAR(30);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS status_from_date DATE;
+ALTER TABLE students ADD COLUMN IF NOT EXISTS status_to_date DATE;
+ALTER TABLE students ADD COLUMN IF NOT EXISTS status_start_time TIME;
+ALTER TABLE students ADD COLUMN IF NOT EXISTS status_end_time TIME;
 ALTER TABLE students ADD COLUMN IF NOT EXISTS status_changed_at TIMESTAMP;
 ALTER TABLE students ADD COLUMN IF NOT EXISTS status_changed_by INT REFERENCES users(id);
 CREATE UNIQUE INDEX IF NOT EXISTS students_card_uid_unique
   ON students(LOWER(BTRIM(card_uid))) WHERE card_uid IS NOT NULL;
 CREATE TABLE IF NOT EXISTS meal_logs (
-  id SERIAL PRIMARY KEY, student_id VARCHAR(50) REFERENCES students(student_id) ON DELETE CASCADE,
+  id SERIAL PRIMARY KEY, student_id VARCHAR(50) REFERENCES students(student_id) ON UPDATE CASCADE ON DELETE CASCADE,
   meal_type VARCHAR(20) CHECK (meal_type IN ('breakfast','lunch','dinner')), meal_date DATE DEFAULT CURRENT_DATE,
   verified_by INT NULL, verified_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   UNIQUE (student_id, meal_type, meal_date)
@@ -146,7 +157,7 @@ CREATE TABLE IF NOT EXISTS food_stock_logs (
 );
 ALTER TABLE food_stock_logs ADD COLUMN IF NOT EXISTS source VARCHAR(150);
 CREATE TABLE IF NOT EXISTS feedbacks (
-  id SERIAL PRIMARY KEY, student_id VARCHAR(50) REFERENCES students(student_id) ON DELETE CASCADE,
+  id SERIAL PRIMARY KEY, student_id VARCHAR(50) REFERENCES students(student_id) ON UPDATE CASCADE ON DELETE CASCADE,
   meal_type VARCHAR(20), feedback_date DATE DEFAULT CURRENT_DATE,
   food_quality SMALLINT CHECK (food_quality BETWEEN 1 AND 5), food_quantity SMALLINT CHECK (food_quantity BETWEEN 1 AND 5),
   worker_service SMALLINT CHECK (worker_service BETWEEN 1 AND 5), comment TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -158,10 +169,13 @@ CREATE TABLE IF NOT EXISTS workers (
   worker_role VARCHAR(30) CHECK (worker_role IN ('head_cooker','cooker','server','bread_maker','azegaj','cleaner','asset_guard')),
   team_group VARCHAR(30) CHECK (team_group IN ('cooker','server','bread_maker','azegaj')),
   workstation VARCHAR(40) NULL,
-  is_leader BOOLEAN DEFAULT FALSE, phone VARCHAR(30), created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+ is_leader BOOLEAN DEFAULT FALSE, phone VARCHAR(30), photo_path VARCHAR(255) NULL, face_descriptor TEXT NULL,
+ created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 ALTER TABLE workers ADD COLUMN IF NOT EXISTS first_name VARCHAR(75) NOT NULL DEFAULT '';
 ALTER TABLE workers ADD COLUMN IF NOT EXISTS last_name VARCHAR(75) NOT NULL DEFAULT '';
+ALTER TABLE workers ADD COLUMN IF NOT EXISTS photo_path VARCHAR(255);
+ALTER TABLE workers ADD COLUMN IF NOT EXISTS face_descriptor TEXT;
 UPDATE workers SET
   first_name=split_part(BTRIM(full_name), ' ', 1),
   last_name=BTRIM(regexp_replace(BTRIM(full_name), '^[^[:space:]]+[[:space:]]*', ''))
