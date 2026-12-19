@@ -205,6 +205,30 @@ ALTER TABLE workers ADD CONSTRAINT workers_workstation_check CHECK (
 ALTER TABLE workers DROP CONSTRAINT IF EXISTS workers_worker_role_check;
 ALTER TABLE workers ADD CONSTRAINT workers_worker_role_check
   CHECK (worker_role IN ('head_cooker','cooker','server','bread_maker','azegaj','cleaner','asset_guard'));
+CREATE TABLE IF NOT EXISTS worker_activity_logs (
+  id SERIAL PRIMARY KEY,
+  worker_id INT NULL REFERENCES workers(id) ON DELETE SET NULL,
+  worker_name VARCHAR(150) NOT NULL,
+  actor_user_id INT NULL REFERENCES users(id) ON DELETE SET NULL,
+  actor_name VARCHAR(150) NOT NULL,
+  action_type VARCHAR(30) NOT NULL CHECK (action_type IN ('registered','role_team_changed','leader_changed','workstation_changed')),
+  old_team_group VARCHAR(30),
+  new_team_group VARCHAR(30),
+  old_worker_role VARCHAR(30),
+  new_worker_role VARCHAR(30),
+  old_workstation VARCHAR(40),
+  new_workstation VARCHAR(40),
+  old_is_leader BOOLEAN,
+  new_is_leader BOOLEAN,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+ALTER TABLE worker_activity_logs ADD COLUMN IF NOT EXISTS old_workstation VARCHAR(40);
+ALTER TABLE worker_activity_logs ADD COLUMN IF NOT EXISTS new_workstation VARCHAR(40);
+ALTER TABLE worker_activity_logs DROP CONSTRAINT IF EXISTS worker_activity_logs_action_type_check;
+ALTER TABLE worker_activity_logs ADD CONSTRAINT worker_activity_logs_action_type_check
+  CHECK (action_type IN ('registered','role_team_changed','leader_changed','workstation_changed'));
+CREATE INDEX IF NOT EXISTS worker_activity_logs_created_at_idx
+  ON worker_activity_logs(created_at DESC,id DESC);
 CREATE TABLE IF NOT EXISTS worker_attendance (
   id SERIAL PRIMARY KEY, worker_id INT REFERENCES workers(id) ON DELETE CASCADE,
   work_date DATE DEFAULT CURRENT_DATE, shift VARCHAR(20) CHECK (shift IN ('morning','afternoon','evening')),

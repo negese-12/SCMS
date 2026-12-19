@@ -463,7 +463,7 @@ export function FoodHandoversPage({ view = 'incoming' }) {
           <option value="all">All Statuses</option>{historyStatuses.map(status=><option key={status} value={status}>{status.replaceAll('_',' ')}</option>)}
         </select>
       </div>
-      <SignedTable rows={filteredHistory} emptyMessage="No signed food history matches these filters." t={t}/>
+      <SignedTable rows={filteredHistory} emptyMessage="No signed food history matches these filters." t={t} historyView/>
     </section>}
   </div>;
 }
@@ -528,34 +528,76 @@ export function FoodHandoverHistoryPage({ title = 'Food Handover History' }) {
   const {t}=useLanguage();
   const [rows, setRows] = useState([]);
   const [error, setError] = useState('');
+  const [stageFilter,setStageFilter]=useState('all');
+  const [statusFilter,setStatusFilter]=useState('all');
+  const [search,setSearch]=useState('');
   useEffect(() => {
     api('/api/signed-handovers')
       .then(data => setRows(data.filter(row => ['accepted_signed','completed_forwarded'].includes(row.status))))
       .catch(e => setError(e.message));
   }, []);
+  const stageOptions=[...new Set(rows.map(row=>row.stage).filter(Boolean))].sort();
+  const query=search.trim().toLowerCase();
+  const filteredRows=rows.filter(row=>{
+    const matchesStage=stageFilter==='all'||row.stage===stageFilter;
+    const matchesStatus=statusFilter==='all'||row.status===statusFilter;
+    const matchesSearch=!query||[
+      row.item_name,row.menu_dish_name,formatMenuReference(row,t),row.sent_by_name,
+      row.accepted_by_name,stages[row.stage]||row.stage,row.status
+    ].some(value=>String(value||'').toLowerCase().includes(query));
+    return matchesStage&&matchesStatus&&matchesSearch;
+  });
   return <div>
     <h1 className="mb-4 leading-tight tracking-tight text-lg sm:text-xl lg:text-2xl font-bold">{title}</h1>
     {error && <p className="mb-3 text-red-600">{error}</p>}
-    <SignedTable rows={rows} t={t}/>
+    {rows.length>0&&<div className="mb-4 grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3">
+      <label className="min-w-0 text-sm font-semibold">{t('Stage')}
+        <select className="field mt-1 w-full min-w-0" value={stageFilter} onChange={event=>setStageFilter(event.target.value)}>
+          <option value="all">{t('All Stages')}</option>
+          {stageOptions.map(stage=><option key={stage} value={stage}>{t(stages[stage]||stage)}</option>)}
+        </select>
+      </label>
+      <label className="min-w-0 text-sm font-semibold">{t('Status')}
+        <select className="field mt-1 w-full min-w-0" value={statusFilter} onChange={event=>setStatusFilter(event.target.value)}>
+          <option value="all">{t('All Statuses')}</option>
+          {Array.from(new Set(rows.map(row=>row.status))).map(status=><option key={status} value={status}>{status.replaceAll('_',' ')}</option>)}
+        </select>
+      </label>
+      <label className="min-w-0 text-sm font-semibold">{t('Search')}
+        <input className="field mt-1 w-full min-w-0" type="search" value={search} onChange={event=>setSearch(event.target.value)} placeholder={t('Search item, menu, stage, or signer')}/>
+      </label>
+    </div>}
+    <SignedTable rows={filteredRows} emptyMessage={t(rows.length?'No signed handovers match these filters.':'No signed handovers recorded yet.')} t={t} signoffView/>
   </div>;
 }
 
-function SignedTable({ rows, emptyMessage = 'No signed handovers recorded yet.', t=value=>value }) {
+function SignedTable({ rows, emptyMessage = 'No signed handovers recorded yet.', t=value=>value, signoffView=false, historyView=false }) {
   if (!rows.length) return <p className="card p-4">{emptyMessage}</p>;
-  return <div className="card overflow-auto"><table className="table min-w-[1050px]">
-    <thead><tr><th>Type</th><th>Chain</th><th>Item / Menu</th><th>Input</th><th>Expected Output</th><th>Students / Per Student</th><th>Distributed / Variance</th><th>Stage</th><th>Sender signature</th><th>Receiver signature</th><th>Status</th></tr></thead>
+  const tableClass=signoffView?'card w-full max-w-full overflow-x-auto p-4 sm:p-6':historyView?'card w-full max-w-full overflow-x-auto p-4 sm:p-6':'card overflow-auto';
+  return <div className={tableClass}><table className={`table ${historyView?'min-w-[1300px]':'min-w-[1050px]'}`}>
+    <thead><tr>{['Type','Chain','Item / Menu','Input','Expected Output',...(!signoffView&&!historyView?['Students / Per Student','Distributed / Variance']:[]),'Stage','Sender signature','Receiver signature','Status'].map(label=><th className={historyView?'whitespace-nowrap':''} key={label}>{label}</th>)}</tr></thead>
     <tbody>{rows.map(row => <tr key={row.id}>
       <td><span className="rounded-full bg-sky-100 px-2 py-1 text-xs font-bold text-sky-800">Food</span></td>
-      <td>#{row.chain_root_id || row.id}</td>
-      <td>{row.item_name}<div className="text-xs text-slate-500">{formatMenuReference(row,t)}</div></td>
-      <td>{row.quantity} {row.unit}</td>
-      <td>{row.output_quantity??'—'} {row.output_unit?.replaceAll('_',' ')||''}</td>
-      <td>{row.student_count||0} / {row.per_student||'—'}</td>
-      <td>{row.distributed_quantity??'—'} / {row.variance_quantity??'—'} <span className="text-xs text-slate-500">({row.distribution_status?.replaceAll('_',' ')||'not started'})</span></td>
-      <td>{stages[row.stage] || row.stage}</td>
-      <td>{row.sent_by_name}<div className="text-xs text-slate-500">{when(row.sent_signed_at)}</div></td>
-      <td>{row.accepted_by_name || 'Pending'}<div className="text-xs text-slate-500">{when(row.accepted_signed_at)}</div></td>
-      <td>{row.status.replaceAll('_', ' ')}</td>
+      <td className={historyView?'whitespace-nowrap':''}>#{row.chain_root_id || row.id}</td>
+      <td>{signoffView
+        ?<div className="space-y-0.5 leading-snug">{row.item_name}<div className="text-xs text-slate-500 dark:text-slate-400">{formatMenuReference(row,t)}</div></div>
+        :historyView
+         ?<div className="space-y-0.5 leading-snug">{row.item_name}<div className="text-xs text-slate-500 dark:text-slate-400">{formatMenuReference(row,t)}</div></div>
+         :<>{row.item_name}<div className="text-xs text-slate-500">{formatMenuReference(row,t)}</div></>}</td>
+      <td className={historyView?'whitespace-nowrap':''}>{row.quantity} {row.unit}</td>
+      <td className={historyView?'whitespace-nowrap':''}>{row.output_quantity??'—'} {row.output_unit?.replaceAll('_',' ')||''}</td>
+      {!signoffView&&!historyView&&<><td className={historyView?'whitespace-nowrap':''}>{row.student_count||0} / {row.per_student||'—'}</td>
+      <td className={historyView?'whitespace-nowrap':''}>{row.distributed_quantity??'—'} / {row.variance_quantity??'—'} <span className={`text-xs ${historyView?'text-slate-500 dark:text-slate-400':'text-slate-500'}`}>({row.distribution_status?.replaceAll('_',' ')||'not started'})</span></td></>}
+      <td className={signoffView||historyView?'whitespace-nowrap':''}>{stages[row.stage] || row.stage}</td>
+      <td>{signoffView||historyView
+        ?<div className="space-y-0.5 leading-snug">{row.sent_by_name}<div className="whitespace-nowrap text-xs text-slate-500 dark:text-slate-400">{when(row.sent_signed_at)}</div></div>
+        :<>{row.sent_by_name}<div className="text-xs text-slate-500">{when(row.sent_signed_at)}</div></>}</td>
+      <td>{signoffView||historyView
+        ?<div className="space-y-0.5 leading-snug">{row.accepted_by_name || 'Pending'}<div className="whitespace-nowrap text-xs text-slate-500 dark:text-slate-400">{when(row.accepted_signed_at)}</div></div>
+        :<>{row.accepted_by_name || 'Pending'}<div className="text-xs text-slate-500">{when(row.accepted_signed_at)}</div></>}</td>
+      <td className={historyView?'whitespace-nowrap':''}>{signoffView
+        ?<span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-bold ${row.status==='accepted_signed'?'bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200':'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-200'}`}>{row.status.replaceAll('_',' ')}</span>
+        :row.status.replaceAll('_', ' ')}</td>
     </tr>)}</tbody>
   </table></div>;
 }

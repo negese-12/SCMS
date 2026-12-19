@@ -13,7 +13,7 @@ const Kpi=({items})=><div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4"
 export function Store(){return <Guard role="store_property"><Layout base="/store" title="Store & Property Office" links={[{to:'/store',label:'Stock & Issue',title:'Inventory & Issue Plan',children:[{to:'/store/stock-in',label:'Stock In',title:'Receive food and supplies into store'},{to:'/store/current-inventory',label:'Current Inventory',title:'Current stock balances'},{to:'/store/issue-material',label:'Issue Stock',title:'Issue Material from Store (Stock OUT & Send)'},{to:'/store/issued-materials',label:'Issued / Signed',title:'Issued Materials & Signatures'},{to:'/store/stock-history',label:'Movements',title:'Stock Movement History'}]},{to:'/store/menu-plan',label:'Menu Plan',title:'Weekly / Daily Menu Plan'},{to:'/store/assets',label:'Assets',title:'Assets'},{to:'/store/replacement-requests',label:'Replacements',title:'Replacement Requests'}]}><Routes><Route index element={<Navigate to="/store/stock-in" replace/>}/><Route path="stock-in" element={<StockInPage/>}/><Route path="stock-history" element={<StoreDashboard section="stockHistory"/>}/><Route path="issue-material" element={<StoreDashboard section="issue"/>}/><Route path="current-inventory" element={<StoreDashboard section="inventory"/>}/><Route path="issued-materials" element={<IssuedMaterialsPage/>}/><Route path="menu-plan" element={<StoreMenuPlan/>}/><Route path="assets" element={<AssetPage/>}/><Route path="replacement-requests" element={<StoreReplacements/>}/><Route path="replacements" element={<StoreReplacements/>}/></Routes></Layout></Guard>}
 function AssetPage(){
  const {t}=useLanguage();
- const[r,setR]=useState([]),[f,setF]=useState({serial_code:'',asset_name:'',brand:'',asset_type:'',condition_status:'good',quantity:1}),[error,setError]=useState('');
+ const[r,setR]=useState([]),[f,setF]=useState({serial_code:'',asset_name:'',brand:'',asset_type:'',condition_status:'good',quantity:1}),[teamSelection,setTeamSelection]=useState({}),[editing,setEditing]=useState({}),[error,setError]=useState('');
  const load=()=>api('/api/assets').then(setR).catch(e=>setError(e.message));
  useEffect(()=>{load()},[]);
  const register=async e=>{
@@ -21,10 +21,18 @@ function AssetPage(){
   try{await api('/api/assets',{method:'POST',body:JSON.stringify(f)});setF({serial_code:'',asset_name:'',brand:'',asset_type:'',condition_status:'good',quantity:1});await load();}
   catch(e){setError(e.message)}
  };
- const assign=async(asset,assigned_team)=>{
+ const assign=async(asset)=>{
   setError('');
-  try{await api(`/api/assets/${asset.id}/assignment`,{method:'PATCH',body:JSON.stringify({assigned_team,notes:'Team assignment updated by Storekeeper'})});await load();}
+  try{
+   await api(`/api/assets/${asset.id}/assignment`,{method:'PATCH',body:JSON.stringify({assigned_team:teamSelection[asset.id]||'',notes:'Team assignment updated by Storekeeper'})});
+   setEditing(current=>({...current,[asset.id]:false}));
+   await load();
+  }
   catch(e){setError(e.message)}
+ };
+ const cancelAssignment=asset=>{
+  setEditing(current=>({...current,[asset.id]:false}));
+  setTeamSelection(current=>{const next={...current};delete next[asset.id];return next});
  };
  return <><h1 className="mb-5 leading-tight tracking-tight text-lg sm:text-xl lg:text-2xl font-bold">{t('Cafeteria Assets')}</h1>
   <form className="card mb-5 grid gap-3 p-5 md:grid-cols-3" onSubmit={register}>
@@ -49,8 +57,23 @@ function AssetPage(){
    <button className="btn btn-primary self-end">{t('Register Asset')}</button>
   </form>
   {error&&<p className="mb-4 font-semibold text-red-600">{error}</p>}
-  <div className="card overflow-auto"><table className="table"><thead><tr><th>Serial</th><th>Name</th><th>Condition</th><th>Quantity</th><th>Assigned Team</th></tr></thead>
-   <tbody>{r.map(x=><tr key={x.id}><td>{x.serial_code}</td><td>{x.asset_name}</td><td>{x.condition_status}</td><td>{x.quantity}</td><td><select className="field min-w-40" value={x.assigned_team==='unassigned'?'':x.assigned_team||''} onChange={e=>{if(e.target.value)assign(x,e.target.value)}}><option value="">Assign to Team</option><option value="azegaj">Azegaj</option><option value="cooker">Cooker</option><option value="bread_maker">Bread Maker</option><option value="server">Server</option></select></td></tr>)}</tbody>
+  <div className="card w-full max-w-full overflow-x-auto"><table className="table"><thead><tr><th>Serial</th><th>Name</th><th>Condition</th><th>Quantity</th><th>{t('Assigned Team')}</th></tr></thead>
+   <tbody>{r.map(x=>{
+    const assigned=Boolean(x.assigned_team&&x.assigned_team!=='unassigned');
+    const isEditing=!assigned||editing[x.id]===true;
+    return <tr key={x.id}><td>{x.serial_code}</td><td>{x.asset_name}</td><td>{x.condition_status}</td><td>{x.quantity}</td><td>
+     {isEditing?<div className="flex items-center gap-2 whitespace-nowrap">
+      <select className="field min-w-0" value={teamSelection[x.id]??(assigned?x.assigned_team:'')} onChange={e=>setTeamSelection(current=>({...current,[x.id]:e.target.value}))}>
+       <option value="">{t('Assign to Team')}</option><option value="azegaj">{t('Azegaj')}</option><option value="cooker">{t('Cooker')}</option><option value="bread_maker">{t('Bread Maker')}</option><option value="server">{t('Server')}</option>
+      </select>
+      <button type="button" className="btn btn-primary px-3 py-2 text-sm" disabled={!(teamSelection[x.id]??(assigned?x.assigned_team:''))} onClick={()=>assign(x)}>{t('Assign')}</button>
+      {assigned&&<button type="button" className="btn px-3 py-2 text-sm" onClick={()=>cancelAssignment(x)}>{t('Cancel')}</button>}
+     </div>:<div className="flex items-center gap-2 whitespace-nowrap">
+      <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-sm font-semibold text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">{t('Assigned')} · {t(x.assigned_team==='bread_maker'?'Bread Maker':x.assigned_team)}</span>
+      <button type="button" className="btn px-3 py-2 text-sm" onClick={()=>{setTeamSelection(current=>({...current,[x.id]:x.assigned_team}));setEditing(current=>({...current,[x.id]:true}))}}>{t('Reassign')}</button>
+     </div>}
+    </td></tr>
+   })}</tbody>
   </table></div></>;
 }
 function StoreReplacements(){

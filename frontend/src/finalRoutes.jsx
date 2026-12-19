@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { Html5QrcodeScanner } from 'html5-qrcode';
 import { AssetHandoverHistoryPage, FoodHandoverHistoryPage } from './SignedHandoverPages.jsx';
 import PortalLayout from './PortalLayout.jsx';
+import { useLanguage } from './localization.jsx';
 const api=async(p,o={})=>{const h={...(o.headers||{})},t=localStorage.getItem('scms_token');if(t)h.Authorization='Bearer '+t;if(!(o.body instanceof FormData))h['Content-Type']='application/json';const r=await fetch(p,{...o,headers:h}),d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Request failed');return d};
 const get=()=>JSON.parse(localStorage.getItem('scms_user')||'null');
 function Guard({role,children}){const u=get();if(!u||!localStorage.getItem('scms_token'))return <Navigate to="/login" replace/>;if(u.must_change_password)return <Navigate to="/change-password" replace/>;if(role&&role!==u.role)return <Navigate to="/" replace/>;return children}
@@ -11,20 +12,25 @@ const Kpi=({items})=><div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4"
 const weekdays=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
 const mealPeriods=['breakfast','lunch','dinner'];
 const emptyMenuForm=()=>({day_of_week:'Monday',meal_type:'breakfast',dish_name:''});
+const todayInAddis=()=>{
+ const parts=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'Africa/Addis_Ababa',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(part=>[part.type,part.value]));
+ return `${parts.year}-${parts.month}-${parts.day}`;
+};
 
-export function Manager(){const[d,setD]=useState({});useEffect(()=>{api('/api/reports/summary').then(setD).catch(()=>{})},[]);return <Guard role="manager"><Layout base="/manager" title="Cafeteria Manager" links={[{to:'/manager',label:'Overview'},{to:'/manager/menu',label:'Weekly Menu'},{to:'/manager/students',label:'Students'},{to:'/manager/damage-reports',label:'Asset Damage Reports'},{to:'/manager/asset-handovers',label:'Asset Sign-offs'},{to:'/manager/food-handovers',label:'Food Sign-offs'},{to:'/manager/conversions',label:'Food Conversion Factors'},{to:'/manager/reports',label:'Reports'}]}><Routes><Route index element={<><h1 className="mb-5 leading-tight tracking-tight text-lg sm:text-xl lg:text-2xl font-bold">Manager Overview</h1><Kpi items={[{label:'Stock IN',value:d.stockIn},{label:'Stock OUT',value:d.stockOut},{label:'Cafe Students',value:d.cafeStudents},{label:'Served Today',value:d.servedToday},{label:'Absent Today',value:d.absentToday},{label:'Waste',value:d.wasteToday},{label:'Signed Handovers',value:d.signedHandovers},{label:'Pending Handovers',value:d.pendingHandovers},{label:'Escalated Replacements',value:d.escalatedReplacements},{label:'Work Records',value:d.workSummary}]}/></>}/><Route path="menu" element={<Menus/>}/><Route path="students" element={<SimpleList title="Students" path="/api/students"/>}/><Route path="damage-reports" element={<ReplacementActions/>}/><Route path="replacements" element={<ReplacementActions/>}/><Route path="asset-handovers" element={<AssetHandoverHistoryPage title="Asset Sign-offs"/>}/><Route path="food-handovers" element={<FoodHandoverHistoryPage title="Food Sign-offs"/>}/><Route path="conversions" element={<FoodConversions/>}/><Route path="chain-of-custody" element={<Navigate to="/manager/asset-handovers" replace/>}/><Route path="reports" element={<Report/>}/></Routes></Layout></Guard>}
+export function Manager(){const[d,setD]=useState({});useEffect(()=>{api('/api/reports/summary').then(setD).catch(()=>{})},[]);return <Guard role="manager"><Layout base="/manager" title="Cafeteria Manager" links={[{to:'/manager',label:'Overview'},{to:'/manager/menu',label:'Weekly Menu'},{to:'/manager/meal-attendance',label:'Meal Attendance'},{to:'/manager/students',label:'Students'},{to:'/manager/damage-reports',label:'Asset Damage Reports'},{to:'/manager/asset-handovers',label:'Asset Sign-offs'},{to:'/manager/food-handovers',label:'Food Sign-offs'},{to:'/manager/conversions',label:'Food Conversion Factors'},{to:'/manager/reports',label:'Reports'}]}><Routes><Route index element={<><h1 className="mb-5 leading-tight tracking-tight text-lg sm:text-xl lg:text-2xl font-bold">Manager Overview</h1><Kpi items={[{label:'Stock IN',value:d.stockIn},{label:'Stock OUT',value:d.stockOut},{label:'Cafe Students',value:d.cafeStudents},{label:'Served Today',value:d.servedToday},{label:'Absent Today',value:d.absentToday},{label:'Waste',value:d.wasteToday},{label:'Signed Handovers',value:d.signedHandovers},{label:'Pending Handovers',value:d.pendingHandovers},{label:'Escalated Replacements',value:d.escalatedReplacements},{label:'Work Records',value:d.workSummary}]}/></>}/><Route path="menu" element={<Menus/>}/><Route path="meal-attendance" element={<MealAttendance/>}/><Route path="students" element={<ManagerStudents/>}/><Route path="damage-reports" element={<ReplacementActions/>}/><Route path="replacements" element={<ReplacementActions/>}/><Route path="asset-handovers" element={<AssetHandoverHistoryPage title="Asset Sign-offs"/>}/><Route path="food-handovers" element={<FoodHandoverHistoryPage title="Food Sign-offs"/>}/><Route path="conversions" element={<FoodConversions/>}/><Route path="chain-of-custody" element={<Navigate to="/manager/asset-handovers" replace/>}/><Route path="reports" element={<Report/>}/></Routes></Layout></Guard>}
 function Menus(){
- const[r,setR]=useState([]),[f,setF]=useState(emptyMenuForm),[editingId,setEditingId]=useState(null),[error,setError]=useState(''),[notice,setNotice]=useState('');
+ const[r,setR]=useState([]),[f,setF]=useState(emptyMenuForm),[editingId,setEditingId]=useState(null),[editOpen,setEditOpen]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+ const {t}=useLanguage();
  const load=()=>api('/api/menus').then(setR).catch(e=>setError(e.message));
  useEffect(()=>{load()},[]);
- const cancelEdit=()=>{setEditingId(null);setF(emptyMenuForm());setError('')};
+ const cancelEdit=()=>{setEditingId(null);setF(emptyMenuForm());setEditOpen(false);setError('')};
  const submit=async e=>{
   e.preventDefault();setError('');setNotice('');
   try{
    const saved=editingId
     ?await api(`/api/manager/menu/${editingId}`,{method:'PUT',body:JSON.stringify(f)})
     :await api('/api/menus',{method:'PUT',body:JSON.stringify(f)});
-   setNotice(`${saved.day_of_week} ${saved.meal_type} menu saved for the recurring weekly schedule.`);
+    setNotice(`${t('Recurring weekly menu saved for')} ${t(saved.day_of_week)} ${t(saved.meal_type[0].toUpperCase()+saved.meal_type.slice(1))}.`);
    cancelEdit();await load();
   }catch(e){setError(e.message)}
  };
@@ -33,30 +39,127 @@ function Menus(){
   const menu=menuFor(day,meal);
   setEditingId(menu?.id||null);
   setF({day_of_week:day,meal_type:meal,dish_name:menu?.dish_name||''});
-  setError('');setNotice('');
+  setError('');setNotice('');setEditOpen(true);
  };
- return <><h1 className="mb-5 leading-tight tracking-tight text-lg sm:text-xl lg:text-2xl font-bold">Recurring Weekly Menu</h1>
-  <form className="card mb-5 grid gap-3 p-4 md:grid-cols-4" onSubmit={submit}>
-   <select className="field" required value={f.day_of_week} onChange={e=>setF({...f,day_of_week:e.target.value})}>{weekdays.map(day=><option key={day}>{day}</option>)}</select>
-   <select className="field" value={f.meal_type} onChange={e=>setF({...f,meal_type:e.target.value})}>{mealPeriods.map(meal=><option key={meal} value={meal}>{meal[0].toUpperCase()+meal.slice(1)}</option>)}</select>
-   <input required className="field" placeholder="Dish" value={f.dish_name} onChange={e=>setF({...f,dish_name:e.target.value})}/>
-   <div className="flex gap-2"><button className="btn btn-primary">{editingId?'Update Recurring Menu':'Save Recurring Menu'}</button>{editingId&&<button type="button" className="btn" onClick={cancelEdit}>Cancel</button>}</div>
-  </form>
-  {error&&<p className="mb-3 font-semibold text-red-600">{error}</p>}
-  {notice&&<p className="mb-3 font-semibold text-green-700">{notice}</p>}
-  <div className="space-y-4">{weekdays.map(day=><section className="card p-4" key={day}>
-   <header className="mb-3"><h2 className="leading-tight tracking-tight text-base sm:text-lg lg:text-xl font-semibold">{day}</h2></header>
-   <div className="grid gap-3 sm:grid-cols-3">{mealPeriods.map(meal=>{
+ const deleteMenu=async(day,meal,menu)=>{
+  if(!menu||!window.confirm(`${t('Delete this recurring menu entry?')}\n${t(day)} · ${t(meal[0].toUpperCase()+meal.slice(1))} · ${menu.dish_name}`))return;
+  setError('');setNotice('');
+  try{
+   await api(`/api/manager/menu/${menu.id}`,{method:'DELETE'});
+   setNotice(t('Recurring menu entry deleted.'));
+   if(editingId===menu.id)cancelEdit();
+   await load();
+  }catch(e){setError(e.message)}
+ };
+ return <div className="w-full min-w-0 p-4 sm:p-6">
+  <h1 className="mb-5 leading-tight tracking-tight text-lg font-bold text-slate-900 dark:text-slate-100 sm:text-xl lg:text-2xl">{t('Recurring Weekly Menu')}</h1>
+  {error&&!editOpen&&<p role="alert" className="mb-3 break-words font-semibold text-red-700 dark:text-red-300">{t(error)}</p>}
+  {notice&&<p role="status" className="mb-3 font-semibold text-green-700 dark:text-green-300">{notice}</p>}
+  <div className="min-w-0 space-y-4">{weekdays.map(day=><section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900" key={day}>
+   <header className="mb-3"><h2 className="leading-tight tracking-tight text-base font-semibold text-slate-900 dark:text-slate-100 sm:text-lg lg:text-xl">{t(day)}</h2></header>
+   <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-3">{mealPeriods.map(meal=>{
     const menu=menuFor(day,meal);
-    return <article className="rounded-xl border border-slate-200 p-3 dark:border-slate-700" key={meal}>
-     <h3 className="capitalize leading-snug tracking-tight text-sm sm:text-base lg:text-lg font-semibold">{meal}</h3>
-     <p className="my-2 min-h-6">{menu?.dish_name||'Not scheduled'}</p>
-     <button type="button" className="btn" onClick={()=>selectMenu(day,meal)}>{menu?'Edit':'Add'} Menu</button>
+    return <article className="flex min-w-0 flex-col rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-800" key={meal}>
+     <h3 className="leading-snug tracking-tight text-sm font-semibold text-slate-900 dark:text-slate-100 sm:text-base lg:text-lg">{t(meal[0].toUpperCase()+meal.slice(1))}</h3>
+     <p className="my-2 min-h-6 min-w-0 break-words text-slate-700 dark:text-slate-200">{menu?.dish_name||t('Not scheduled')}</p>
+     <div className="mt-auto flex items-center justify-between gap-2 pt-2">
+      <button type="button" className="btn min-w-0" onClick={()=>selectMenu(day,meal)}>{t('Edit')}</button>
+      <button type="button" className="inline-flex min-w-0 items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-semibold text-red-700 transition hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300 dark:hover:bg-red-950" disabled={!menu} onClick={()=>deleteMenu(day,meal,menu)} aria-label={`${t('Delete')} ${t(day)} ${t(meal[0].toUpperCase()+meal.slice(1))}`}>
+       <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6"/></svg>
+       <span>{t('Delete')}</span>
+      </button>
+     </div>
     </article>;
    })}</div>
-  </section>)}</div></>;
+  </section>)}</div>
+  {editOpen&&<div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/50 p-4" onClick={cancelEdit}>
+   <section role="dialog" aria-modal="true" aria-labelledby="weekly-menu-edit-title" className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-700 dark:bg-slate-900 sm:p-6" onClick={event=>event.stopPropagation()}>
+    <h2 id="weekly-menu-edit-title" className="text-lg font-bold text-slate-900 dark:text-slate-100">{t('Edit')} {t(f.meal_type[0].toUpperCase()+f.meal_type.slice(1))}</h2>
+    <p className="mb-5 mt-1 text-sm text-slate-600 dark:text-slate-300">{t(f.day_of_week)} · {t(f.meal_type[0].toUpperCase()+f.meal_type.slice(1))}</p>
+    {error&&<p role="alert" className="mb-3 break-words font-semibold text-red-700 dark:text-red-300">{t(error)}</p>}
+    <form className="grid min-w-0 gap-4" onSubmit={submit}>
+     <label className="min-w-0">{t('Dish')}<input required autoFocus className="field mt-1 w-full min-w-0" placeholder={t('Dish')} value={f.dish_name} onChange={event=>setF({...f,dish_name:event.target.value})}/></label>
+     <div className="flex flex-wrap justify-end gap-2">
+      <button type="button" className="btn" onClick={cancelEdit}>{t('Cancel')}</button>
+      <button className="btn btn-primary">{t(editingId?'Update Menu':'Save Menu')}</button>
+     </div>
+    </form>
+   </section>
+  </div>}
+ </div>;
 }
-function SimpleList({title,path}){const[r,setR]=useState([]);useEffect(()=>{api(path).then(setR).catch(()=>{})},[path]);const keys=r[0]?Object.keys(r[0]).slice(0,6):[];return <><h1 className="mb-5 leading-tight tracking-tight text-lg sm:text-xl lg:text-2xl font-bold">{title}</h1><div className="card overflow-auto"><table className="table"><thead><tr>{keys.map(k=><th key={k}>{k}</th>)}</tr></thead><tbody>{r.map((x,i)=><tr key={i}>{keys.map(k=><td key={k}>{String(x[k]??'-')}</td>)}</tr>)}</tbody></table></div></>}
+function ManagerStudents(){
+ const {t}=useLanguage();
+ const[students,setStudents]=useState([]),[error,setError]=useState('');
+ useEffect(()=>{
+  api('/api/students')
+   .then(rows=>setStudents(rows.map(({student_id,full_name,department,cafe_status,qr_code})=>({student_id,full_name,department,cafe_status,qr_code}))))
+   .catch(loadError=>setError(loadError.message));
+ },[]);
+ return <>
+  <h1 className="mb-5 leading-tight tracking-tight text-lg sm:text-xl lg:text-2xl font-bold">{t('Students')}</h1>
+  {error&&<p role="alert" className="mb-4 text-red-700 dark:text-red-300">{t(error)}</p>}
+  <div className="card w-full overflow-x-auto p-4 sm:p-6">
+   <table className="table min-w-[720px]">
+    <thead><tr><th>{t('Student ID')}</th><th>{t('Full Name')}</th><th>{t('Department')}</th><th>{t('Cafe Status')}</th><th>{t('QR Code')}</th></tr></thead>
+    <tbody>{students.map(student=><tr key={student.student_id}>
+     <td>{student.student_id}</td><td>{student.full_name}</td><td>{student.department||'—'}</td>
+     <td>{t(student.cafe_status==='cafe'?'Cafe':'Non-Cafe')}</td><td>{student.qr_code||'—'}</td>
+    </tr>)}</tbody>
+   </table>
+   {students.length===0&&!error&&<p className="p-4 text-slate-600 dark:text-slate-300">{t('No students found.')}</p>}
+  </div>
+ </>;
+}
+function MealAttendance(){
+ const {t}=useLanguage();
+ const[date,setDate]=useState(todayInAddis),[meal,setMeal]=useState('breakfast'),[status,setStatus]=useState('all'),[search,setSearch]=useState('');
+ const[students,setStudents]=useState([]),[loading,setLoading]=useState(false),[error,setError]=useState('');
+ const latestRequest=useRef(0);
+ const load=useCallback(async()=>{
+  const requestId=++latestRequest.current;
+  if(!date){setStudents([]);setError('');setLoading(false);return}
+  setLoading(true);setError('');setStudents([]);
+  try{
+   const rows=await api(`/api/manager/meal-attendance?date=${encodeURIComponent(date)}&meal_type=${encodeURIComponent(meal)}`);
+   if(requestId===latestRequest.current)setStudents(rows);
+  }catch(loadError){if(requestId===latestRequest.current){setError(loadError.message);setStudents([])}}
+  finally{if(requestId===latestRequest.current)setLoading(false)}
+ },[date,meal]);
+ useEffect(()=>{load()},[load]);
+ const servedCount=students.filter(student=>student.served).length;
+ const query=search.trim().toLowerCase();
+ const visibleStudents=students.filter(student=>{
+  const matchesStatus=status==='all'||(status==='served'?student.served:!student.served);
+  const matchesSearch=!query||[student.student_id,student.full_name].some(value=>String(value||'').toLowerCase().includes(query));
+  return matchesStatus&&matchesSearch;
+ });
+ return <>
+  <h1 className="mb-5 leading-tight tracking-tight text-lg sm:text-xl lg:text-2xl font-bold text-slate-900 dark:text-slate-100">{t('Meal Attendance')}</h1>
+  <div className="mb-5 grid min-w-0 grid-cols-1 gap-3 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900 sm:grid-cols-2 lg:grid-cols-4">
+   <label className="min-w-0">{t('Date')}<input className="field mt-1 w-full min-w-0" type="date" required value={date} onChange={event=>setDate(event.target.value)}/></label>
+   <label className="min-w-0">{t('Meal Period')}<select className="field mt-1 w-full min-w-0" value={meal} onChange={event=>setMeal(event.target.value)}>{mealPeriods.map(value=><option key={value} value={value}>{t(value[0].toUpperCase()+value.slice(1))}</option>)}</select></label>
+   <label className="min-w-0">{t('Status')}<select className="field mt-1 w-full min-w-0" value={status} onChange={event=>setStatus(event.target.value)}><option value="all">{t('All')}</option><option value="served">{t('Served')}</option><option value="not_served">{t('Not Served')}</option></select></label>
+   <label className="min-w-0">{t('Search')}<input className="field mt-1 w-full min-w-0" type="search" value={search} onChange={event=>setSearch(event.target.value)} placeholder={t('Search by student ID or full name')}/></label>
+  </div>
+  <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
+   {[{label:'Total',value:students.length,style:'border-slate-200 bg-white text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100'},{label:'Served',value:servedCount,style:'border-green-200 bg-green-50 text-green-800 dark:border-green-900 dark:bg-green-950/40 dark:text-green-200'},{label:'Not Served',value:students.length-servedCount,style:'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200'}].map(item=><div key={item.label} className={`flex items-center justify-between gap-3 rounded-full border px-5 py-3 ${item.style}`}><span className="font-semibold">{t(item.label)}</span><span className="text-xl font-black tabular-nums">{item.value}</span></div>)}
+  </div>
+  {error&&<p role="alert" className="mb-4 break-words font-semibold text-red-700 dark:text-red-300">{t(error)}</p>}
+  <div className="card w-full overflow-x-auto p-4 sm:p-6">
+   <table className="table min-w-[900px]">
+    <thead><tr><th>{t('Student ID')}</th><th>{t('Full Name')}</th><th>{t('Department')}</th><th>{t('Cafe Status')}</th><th>{t('QR Code')}</th><th>{t('Attendance Status')}</th></tr></thead>
+    <tbody>{visibleStudents.map(student=><tr key={student.student_id}>
+     <td>{student.student_id}</td><td>{student.full_name}</td><td>{student.department||'—'}</td>
+     <td>{t(student.cafe_status==='cafe'?'Cafe':'Non-Cafe')}</td><td>{student.qr_code||'—'}</td>
+     <td><span className={`inline-flex rounded-full px-3 py-1 text-sm font-bold ${student.served?'bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200':'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200'}`}>{t(student.served?'Served':'Not Served')}</span></td>
+    </tr>)}</tbody>
+   </table>
+   {loading&&<p className="p-4 text-slate-600 dark:text-slate-300">{t('Loading...')}</p>}
+   {!loading&&visibleStudents.length===0&&<p className="p-4 text-slate-600 dark:text-slate-300">{t('No students found for these filters.')}</p>}
+  </div>
+ </>;
+}
 function FoodConversions(){
  const[rows,setRows]=useState([]),[values,setValues]=useState({}),[message,setMessage]=useState('');
  const load=()=>api('/api/food-conversions').then(setRows).catch(e=>setMessage(e.message));

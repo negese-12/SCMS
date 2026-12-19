@@ -5,6 +5,7 @@ import PortalLayout from './PortalLayout.jsx';
 import FaceScan from './FaceScan.jsx';
 import { useLanguage } from './localization.jsx';
 const api=async(p,o={})=>{const h={...(o.headers||{})},t=localStorage.getItem('scms_token');if(t)h.Authorization='Bearer '+t;if(!(o.body instanceof FormData))h['Content-Type']='application/json';const r=await fetch(p,{...o,headers:h}),d=await r.json().catch(()=>({}));if(!r.ok){const error=new Error(d.message||d.error||'Request failed');error.data=d;throw error}return d};
+const withoutStudentCampus=student=>{if(!student)return student;const result={...student};delete result.campus;return result};
 const get=()=>JSON.parse(localStorage.getItem('scms_user')||'null');
 function Guard({role,children}){const u=get();if(!u||!localStorage.getItem('scms_token'))return <Navigate to="/login" replace/>;if(u.must_change_password)return <Navigate to="/change-password" replace/>;if(role&&role!==u.role&&u.role!=='checker'&&!(role==='server'&&u.role==='team_leader'&&u.team_group==='server'))return <Navigate to="/" replace/>;return children}
 const Layout=PortalLayout;
@@ -16,7 +17,7 @@ export function GateVerificationPage(){
  const[scannerOpen,setScannerOpen]=useState(false),[faceOpen,setFaceOpen]=useState(false),[result,setResult]=useState(null),[busy,setBusy]=useState(false);
  const inputRef=useRef(null),busyRef=useRef(false);
  const loadSummary=useCallback(()=>api('/api/meal-summary').then(setSummary).catch(()=>{}),[]);
- const loadStudents=useCallback(()=>api('/api/students'),[]);
+ const loadStudents=useCallback(()=>api('/api/students').then(students=>students.map(withoutStudentCampus)),[]);
  useEffect(()=>{loadSummary()},[loadSummary]);
  const verify=useCallback(async rawValue=>{
   const identifier=String(rawValue??studentId).trim();
@@ -24,11 +25,11 @@ export function GateVerificationPage(){
   busyRef.current=true;setBusy(true);setResult(null);
   try{
    const response=await api('/api/checker/verify',{method:'POST',body:JSON.stringify({identifier,meal_type:meal})});
-   setResult({allowed:true,message:response.message,student:response.student,todayDish:response.today_dish});
+   setResult({allowed:true,message:response.message,student:withoutStudentCampus(response.student),todayDish:response.today_dish});
    await loadSummary();
   }catch(error){
    const data=error.data||{};
-   setResult({allowed:false,message:data.message||error.message,student:data.student||null,todayDish:data.today_dish,inactiveReason:data.inactive_reason,inactiveNote:data.inactive_note});
+   setResult({allowed:false,message:data.message||error.message,student:withoutStudentCampus(data.student||null),todayDish:data.today_dish,inactiveReason:data.inactive_reason,inactiveNote:data.inactive_note});
   }finally{
    setStudentId('');setBusy(false);busyRef.current=false;
    window.requestAnimationFrame(()=>inputRef.current?.focus());
@@ -75,7 +76,6 @@ export function GateVerificationPage(){
        <div><dt className="text-sm text-slate-500">Department</dt><dd className="font-bold">{result.student.department||'-'}</dd></div>
        {result.allowed&&<>
         <div><dt className="text-sm text-slate-500">Card / QR ID</dt><dd className="font-bold">{result.student.card_uid||result.student.qr_code||'-'}</dd></div>
-        <div><dt className="text-sm text-slate-500">Campus</dt><dd className="font-bold">{result.student.campus||'-'}</dd></div>
         <div><dt className="text-sm text-slate-500">Meal</dt><dd className="font-bold capitalize">{meal}</dd></div>
         <div><dt className="text-sm text-slate-500">Today&apos;s dish</dt><dd className="font-bold">{result.todayDish||'No menu scheduled'}</dd></div>
        </>}

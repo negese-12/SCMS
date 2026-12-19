@@ -7,7 +7,6 @@ import FaceCapture from './FaceCapture.jsx';
 import { descriptorFromFile } from './faceUtils.js';
 const api=async(p,o={})=>{const h={...(o.headers||{})},t=localStorage.getItem('scms_token');if(t)h.Authorization='Bearer '+t;if(!(o.body instanceof FormData))h['Content-Type']='application/json';const r=await fetch(p,{...o,headers:h}),d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Request failed');return d};
 const get=()=>JSON.parse(localStorage.getItem('scms_user')||'null');
-const campuses=['Tulu Awuliya','Gimba','Mekane Selam'];
 const todayInAddis=()=>{
  const parts=Object.fromEntries(new Intl.DateTimeFormat('en-US',{
   timeZone:'Africa/Addis_Ababa',year:'numeric',month:'2-digit',day:'2-digit'
@@ -424,9 +423,9 @@ function WorkerFaceEnrollment({worker,onClose,onSaved}){
 function StudentsDirectory(){
  const {t}=useLanguage();
  const[students,setStudents]=useState([]);
- const load=useCallback(()=>api('/api/students').then(setStudents).catch(error=>alert(error.message)),[]);
+ const load=useCallback(()=>api('/api/students').then(rows=>setStudents(rows.map(student=>{const normalized={...student};delete normalized.campus;return normalized}))).catch(error=>alert(error.message)),[]);
  useEffect(()=>{load()},[load]);
-  const[q,setQ]=useState(''),[campus,setCampus]=useState('all'),[status,setStatus]=useState('all'),[qr,setQr]=useState(null);
+  const[q,setQ]=useState(''),[status,setStatus]=useState('all'),[qr,setQr]=useState(null);
   const[editingStudent,setEditingStudent]=useState(null),[editStudent,setEditStudent]=useState({first_name:'',last_name:'',student_id:'',department:'',card_uid:''}),[studentEditError,setStudentEditError]=useState('');
   const[studentPhoto,setStudentPhoto]=useState(null),[studentPhotoPreview,setStudentPhotoPreview]=useState('');
   const[studentPhotoDescriptor,setStudentPhotoDescriptor]=useState(null),[studentCameraOpen,setStudentCameraOpen]=useState(false);
@@ -435,7 +434,7 @@ function StudentsDirectory(){
   const filtered=students.filter(student=>{
    const search=q.trim().toLowerCase();
    return (!search||[student.student_id,student.full_name,student.department].some(value=>String(value||'').toLowerCase().includes(search)))
-    &&(campus==='all'||student.campus===campus)&&(status==='all'||student.status===status);
+    &&(status==='all'||student.status===status);
   });
   const openStatusDialog=student=>{
     setStatusDialog(student);setStatusReason('');setStatusNote('');setStatusError('');
@@ -511,19 +510,18 @@ function StudentsDirectory(){
   };
   return <>
    <h2 className="mb-4 leading-tight tracking-tight text-base sm:text-lg lg:text-xl font-semibold">Students</h2>
-   <div className="card mb-5 grid gap-3 p-4 md:grid-cols-3">
+   <div className="card mb-5 grid min-w-0 grid-cols-1 gap-3 p-4 sm:grid-cols-2 sm:p-6">
     <input className="field" placeholder="Search ID, name, or department" aria-label="Search students" value={q} onChange={e=>setQ(e.target.value)}/>
-    <select className="field" aria-label="Filter students by campus" value={campus} onChange={e=>setCampus(e.target.value)}><option value="all">All Campuses</option>{campuses.map(value=><option key={value} value={value}>{value}</option>)}</select>
     <select className="field" aria-label="Filter students by status" value={status} onChange={e=>setStatus(e.target.value)}><option value="all">All Statuses</option><option value="active">active</option><option value="inactive">inactive</option></select>
    </div>
-   <div className="card overflow-auto"><table className="table">
-    <thead><tr><th>Photo</th><th>ID</th><th>Name</th><th>Department</th><th>Campus</th><th>Card UID</th><th>Status / Reason</th><th>QR</th><th>Action</th></tr></thead>
+   <div className="card w-full overflow-x-auto p-4 sm:p-6"><table className="table min-w-[1120px]">
+    <thead><tr><th>Photo</th><th>Student ID</th><th>Full Name</th><th>Department</th><th>Cafe Status</th><th>Card UID</th><th>Account Status / Reason</th><th>QR Code</th><th>Actions</th></tr></thead>
     <tbody>{filtered.map(student=><tr key={student.student_id}>
      <td>{student.photo_path?<img src={student.photo_path} alt={`${student.full_name} student photo`} className="h-12 w-12 rounded-full object-cover"/>:'-'}</td>
-     <td>{student.student_id}</td><td>{student.full_name}</td><td>{student.department||'-'}</td><td>{student.campus}</td><td>{student.card_uid||'-'}</td>
+     <td>{student.student_id}</td><td>{student.full_name}</td><td>{student.department||'-'}</td><td>{t(student.cafe_status==='cafe'?'Cafe':'Non-Cafe')}</td><td>{student.card_uid||'-'}</td>
      <td><span className={`rounded-full px-3 py-1 text-sm font-bold ${student.status==='active'?'bg-green-100 text-green-700':'bg-red-100 text-red-700'}`}>{t(student.status)}</span>{student.configured_status==='inactive'&&<div className="mt-1 max-w-52 text-xs text-slate-600" title={student.status_note||student.status_reason}><div className="font-semibold">{t(student.status_reason||'No reason')}</div>{student.status_note&&<div>{t(student.status_note)}</div>}<div>{scheduleText(student)}</div></div>}</td>
-     <td><button className="btn" onClick={()=>setQr(student)}>Print QR</button></td>
-     <td className="whitespace-nowrap"><button className="btn mr-2" onClick={()=>openStudentEdit(student)}>{t('Edit Student')}</button><button className="btn" onClick={()=>openStatusDialog(student)}>{t(student.configured_status==='active'?'Deactivate':'Reactivate')}</button></td>
+     <td>{student.qr_code||'—'}</td>
+     <td className="whitespace-nowrap"><button className="btn mr-2" onClick={()=>setQr(student)}>Print QR</button><button className="btn mr-2" onClick={()=>openStudentEdit(student)}>{t('Edit Student')}</button><button className="btn" onClick={()=>openStatusDialog(student)}>{t(student.configured_status==='active'?'Deactivate':'Reactivate')}</button></td>
     </tr>)}</tbody>
    </table>{filtered.length===0&&<p className="p-5 text-slate-600">No students match these filters.</p>}</div>
    {statusDialog&&<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={()=>setStatusDialog(null)}><div className="w-full max-w-md mx-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xl sm:p-8" onClick={event=>event.stopPropagation()}>

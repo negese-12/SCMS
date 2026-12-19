@@ -1035,11 +1035,19 @@ app.post('/api/workers', auth(['admin']), upload.single('photo'), async (req,res
   const worker_role=defaultWorkerRoleByTeam[team_group];
   try{
     const photoPath=req.file?'/uploads/'+req.file.filename:null;
-    const {rows}=await pool.query(`INSERT INTO workers(first_name,last_name,full_name,worker_role,team_group,is_leader,workstation,phone,photo_path,face_descriptor)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
-      [nameParts.first_name,nameParts.last_name,fullNameFromParts(nameParts),worker_role,team_group,false,null,phone||null,
-        photoPath,faceDescriptor?JSON.stringify(faceDescriptor):null]);
-    res.status(201).json(rows[0]);
+    const worker=await withTransaction(async client=>{
+      const {rows}=await client.query(`INSERT INTO workers(first_name,last_name,full_name,worker_role,team_group,is_leader,workstation,phone,photo_path,face_descriptor)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+        [nameParts.first_name,nameParts.last_name,fullNameFromParts(nameParts),worker_role,team_group,false,null,phone||null,
+          photoPath,faceDescriptor?JSON.stringify(faceDescriptor):null]);
+      const created=rows[0];
+      await client.query(`INSERT INTO worker_activity_logs
+        (worker_id,worker_name,actor_user_id,actor_name,action_type,new_team_group,new_worker_role,new_is_leader)
+        VALUES($1,$2,$3,$4,'registered',$5,$6,$7)`,
+      [created.id,created.full_name,req.user.id,req.user.full_name||req.user.username,created.team_group,created.worker_role,created.is_leader]);
+      return created;
+    });
+    res.status(201).json(worker);
   }catch(error){
     await discardUploadedPhoto();
     throw error;
@@ -1081,8 +1089,16 @@ app.patch('/api/workers/:id', auth(['admin']), async (req,res) => {
     let replacedLeader=null;
     if(nextLeader){
       const {rows:demoted}=await client.query(`UPDATE workers SET is_leader=false
-        WHERE team_group=$1 AND is_leader=true AND id<>$2 RETURNING id,full_name`,[nextTeam,req.params.id]);
+        WHERE team_group=$1 AND is_leader=true AND id<>$2 RETURNING id,full_name,worker_role,team_group`,[nextTeam,req.params.id]);
       replacedLeader=demoted[0]||null;
+      if(replacedLeader){
+        await client.query(`INSERT INTO worker_activity_logs
+          (worker_id,worker_name,actor_user_id,actor_name,action_type,old_team_group,new_team_group,
+           old_worker_role,new_worker_role,old_is_leader,new_is_leader)
+          VALUES($1,$2,$3,$4,'leader_changed',$5,$5,$6,$6,TRUE,FALSE)`,
+        [replacedLeader.id,replacedLeader.full_name,req.user.id,req.user.full_name||req.user.username,
+          replacedLeader.team_group,replacedLeader.worker_role]);
+      }
     }
     const nextWorkstation=nextTeam==='server'?current.workstation:null;
     const nextName=nameParts||{first_name:current.first_name,last_name:current.last_name};
@@ -1090,9 +1106,28 @@ app.patch('/api/workers/:id', auth(['admin']), async (req,res) => {
       is_leader=$6,workstation=$7,phone=$8 WHERE id=$9 RETURNING *`,
     [nextName.first_name,nextName.last_name,fullNameFromParts(nextName),nextRole,nextTeam,
       nextLeader,nextWorkstation,phone===undefined?current.phone:phone,req.params.id]);
-    return {worker:rows[0],replacedLeader};
+    const updated=rows[0];
+    const roleTeamChanged=current.worker_role!==updated.worker_role||current.team_group!==updated.team_group;
+    const leaderChanged=Boolean(current.is_leader)!==Boolean(updated.is_leader);
+    if(roleTeamChanged||leaderChanged){
+      await client.query(`INSERT INTO worker_activity_logs
+        (worker_id,worker_name,actor_user_id,actor_name,action_type,old_team_group,new_team_group,
+         old_worker_role,new_worker_role,old_is_leader,new_is_leader)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+      [updated.id,updated.full_name,req.user.id,req.user.full_name||req.user.username,
+        roleTeamChanged?'role_team_changed':'leader_changed',current.team_group,updated.team_group,
+        current.worker_role,updated.worker_role,Boolean(current.is_leader),Boolean(updated.is_leader)]);
+    }
+    return {worker:updated,replacedLeader};
   });
   res.json({worker:result.worker,replaced_leader:result.replacedLeader});
+});
+app.get('/api/dean/worker-activity', auth(['dean','admin']), async (_req,res)=>{
+  const {rows}=await pool.query(`SELECT id,worker_id,worker_name,actor_user_id,actor_name,action_type,
+      old_team_group,new_team_group,old_worker_role,new_worker_role,old_workstation,new_workstation,
+      old_is_leader,new_is_leader,created_at
+    FROM worker_activity_logs ORDER BY created_at DESC,id DESC`);
+  res.json(rows);
 });
 app.patch('/api/workers/:id/face', auth(['admin']), upload.single('photo'), async (req,res)=>{
   const discardUploadedPhoto=()=>req.file?fs.promises.unlink(req.file.path):Promise.resolve();
@@ -1145,10 +1180,25 @@ app.patch('/api/leader/workers/:id/workstation', auth(['team_leader']), async (r
   const normalizedWorkstation=typeof workstation==='string'?workstation.trim()||null:null;
   if(normalizedWorkstation&&!serverWorkstations.includes(normalizedWorkstation))
     return res.status(400).json({error:'Invalid Server Team workstation'});
-  const {rows}=await pool.query(`UPDATE workers SET workstation=$1
-    WHERE id=$2 AND team_group='server' RETURNING *`,[normalizedWorkstation,req.params.id]);
-  if(!rows[0])return res.status(404).json({error:'Server Team worker not found'});
-  res.json(rows[0]);
+  const updated=await withTransaction(async client=>{
+    const {rows:currentRows}=await client.query(`SELECT * FROM workers
+      WHERE id=$1 AND team_group='server' FOR UPDATE`,[req.params.id]);
+    const current=currentRows[0];
+    if(!current)return null;
+    if(current.workstation===normalizedWorkstation)return current;
+    const {rows}=await client.query(`UPDATE workers SET workstation=$1
+      WHERE id=$2 RETURNING *`,[normalizedWorkstation,req.params.id]);
+    const worker=rows[0];
+    await client.query(`INSERT INTO worker_activity_logs
+      (worker_id,worker_name,actor_user_id,actor_name,action_type,old_team_group,new_team_group,
+       old_worker_role,new_worker_role,old_workstation,new_workstation,old_is_leader,new_is_leader)
+      VALUES($1,$2,$3,$4,'workstation_changed',$5,$5,$6,$6,$7,$8,$9,$9)`,
+    [worker.id,worker.full_name,req.user.id,req.user.full_name||req.user.username,worker.team_group,
+      worker.worker_role,current.workstation,worker.workstation,Boolean(worker.is_leader)]);
+    return worker;
+  });
+  if(!updated)return res.status(404).json({error:'Server Team worker not found'});
+  res.json(updated);
 });
 app.delete('/api/workers/:id', auth(['admin']), async (req,res)=>{
   const {rows}=await pool.query('DELETE FROM workers WHERE id=$1 RETURNING photo_path',[req.params.id]);
@@ -1207,6 +1257,8 @@ app.put('/api/manager/menu/:id', auth(['manager','admin']), async (req,res)=>{
 });
 app.delete('/api/manager/menu/:id', auth(['manager','admin']), async (req,res)=>{
   if(!/^\d+$/.test(req.params.id))return res.status(400).json({error:'Invalid menu ID'});
+  const cleared=await pool.query('UPDATE daily_menus SET is_current=FALSE WHERE id=$1 AND is_current=TRUE',[req.params.id]);
+  if(cleared.rowCount)return res.json({ok:true});
   const result=await pool.query('DELETE FROM daily_menus WHERE id=$1 AND is_current=FALSE',[req.params.id]);
   if(!result.rowCount){
     const {rows}=await pool.query('SELECT is_current FROM daily_menus WHERE id=$1',[req.params.id]);
@@ -1323,7 +1375,7 @@ app.get('/api/stock/logs', auth(['admin','manager','store_property','dean']), as
 });
 
 app.get('/api/attendance', auth(['manager','dean','team_leader']), async (req,res)=>{
-  let sql=`SELECT a.*,w.full_name,w.team_group,w.workstation FROM worker_attendance a JOIN workers w ON w.id=a.worker_id`;
+  let sql=`SELECT a.*,w.full_name,w.team_group,w.worker_role,w.workstation FROM worker_attendance a JOIN workers w ON w.id=a.worker_id`;
   const params=[];
   if(req.user.role==='team_leader'){sql+=' WHERE w.team_group=$1';params.push(req.user.team_group);}
   sql+=' ORDER BY a.work_date DESC,w.full_name';
@@ -1404,8 +1456,10 @@ app.get('/api/team-assets', auth(['team_leader','manager','dean','admin']), asyn
   res.json(rows);
 });
 app.get('/api/asset-handovers', auth(['team_leader','store_property','manager','dean','admin']), async (req,res)=>{
-  let sql=`SELECT aa.*,a.serial_code,a.asset_name,a.asset_type,a.campus,a.condition_status,a.quantity asset_quantity
-    FROM asset_assignments aa JOIN assets a ON a.id=aa.asset_id`;
+  let sql=`SELECT aa.*,a.serial_code,a.asset_name,a.asset_type,a.campus,a.condition_status,a.quantity asset_quantity,
+      assigned_by.full_name assigned_by_name
+    FROM asset_assignments aa JOIN assets a ON a.id=aa.asset_id
+    LEFT JOIN users assigned_by ON assigned_by.id=aa.assigned_by_user_id`;
   const params=[];
   if(req.user.role==='team_leader'){
     sql+=" WHERE LOWER(REPLACE(REPLACE(REPLACE(COALESCE(aa.assigned_team,''),' ','_'),'-','_'),'_',''))=$1"+
@@ -1638,6 +1692,21 @@ app.get('/api/meal-summary', auth(['server','checker','team_leader','manager','d
     COUNT(*) FILTER (WHERE meal_type='dinner')::int dinner
     FROM meal_logs WHERE meal_date=CURRENT_DATE`);
   res.json(rows[0]);
+});
+app.get('/api/manager/meal-attendance', auth(['manager','dean','admin']), async (req,res)=>{
+  const date=typeof req.query.date==='string'?req.query.date:'';
+  const parsedDate=new Date(`${date}T00:00:00.000Z`);
+  const mealType=typeof req.query.meal_type==='string'?req.query.meal_type.trim().toLowerCase():'';
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||Number.isNaN(parsedDate.getTime())||parsedDate.toISOString().slice(0,10)!==date)
+    return res.status(400).json({error:'A valid meal date is required'});
+  if(!['breakfast','lunch','dinner'].includes(mealType))
+    return res.status(400).json({error:'A valid meal period is required'});
+  const {rows}=await pool.query(`SELECT s.student_id,s.full_name,s.department,s.cafe_status,s.qr_code,
+      $2::varchar AS meal_type,m.verified_at AS served_at,(m.student_id IS NOT NULL) AS served
+    FROM students s
+    LEFT JOIN meal_logs m ON m.student_id=s.student_id AND m.meal_date=$1::date AND m.meal_type=$2
+    ORDER BY s.full_name,s.student_id`,[date,mealType]);
+  res.json(rows);
 });
 app.get('/api/waste', auth(['manager','dean','server','checker','team_leader','admin']), async (_req,res)=>{
   if(_req.user.role==='team_leader'&&_req.user.team_group!=='server')return res.status(403).json({error:'Only the server team leader can view serving waste'});
